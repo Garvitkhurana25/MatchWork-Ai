@@ -1,164 +1,340 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Loader2, Plus, Sparkles, Users, Briefcase, CheckCircle2, Pencil, Trash2, Power } from 'lucide-react';
+import toast from 'react-hot-toast';
+import api from '../../store/api';
+import ClientLayout from '../../components/client/ClientLayout';
+import PostJobModal from '../../components/client/PostJobModal';
+import { Avatar, ProjectStatusBadge, matchTone, projectStatusKey } from '../../components/client/shared';
+import StatusBadge from '../../components/freelancer/StatusBadge';
+import useNow from '../../components/freelancer/useNow';
+import Stars from '../../components/Stars';
+import { apiErrorMessage, formatINR, fullDate, timeAgo } from '../../components/freelancer/helpers';
+
+const TABS = [
+  { value: 'all', label: 'All projects' },
+  { value: 'open', label: 'Open' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'closed', label: 'Closed' },
+];
 
 export default function ClientDashboard() {
-  const navigate = useNavigate();
+  const now = useNow();
+  const [projects, setProjects] = useState([]);
+  const [recentBids, setRecentBids] = useState([]);
+  const [myReviews, setMyReviews] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('all');
+  const [modalProject, setModalProject] = useState(undefined); // undefined = closed, null = new, object = edit
+  const [busyId, setBusyId] = useState(null);
 
-  const handleLogout = () => {
-    const confirmLogout = window.confirm("Are you sure you want to logout?");
-    if (confirmLogout) {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('role');
-      navigate('/', { replace: true });
+  const loadData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const [projectsRes, bidsRes] = await Promise.all([
+        api.get('/projects/', { params: { mine: 'true' } }),
+        api.get('/bids/'),
+      ]);
+      setProjects(projectsRes.data);
+      setRecentBids(bidsRes.data.slice(0, 6));
+      api.get('/ratings/', { params: { received: 'true' } }).then((r) => setMyReviews(r.data)).catch(() => {});
+      setError('');
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not load your projects.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+    // New proposals from freelancers show up without reloading the page
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadData({ silent: true });
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [loadData]);
+
+  const stats = useMemo(
+    () => [
+      { label: 'Open projects', value: projects.filter((p) => projectStatusKey(p) === 'open').length, icon: Briefcase },
+      { label: 'Proposals received', value: projects.reduce((sum, p) => sum + (p.bids_count || 0), 0), icon: Users },
+      { label: 'Freelancers hired', value: projects.reduce((sum, p) => sum + (p.hired_count || 0), 0), icon: CheckCircle2 },
+    ],
+    [projects]
+  );
+
+  const visibleProjects = tab === 'all' ? projects : projects.filter((p) => projectStatusKey(p) === tab);
+
+  const handleSaved = (saved) => {
+    setModalProject(undefined);
+    setProjects((prev) => {
+      const exists = prev.some((p) => p.id === saved.id);
+      return exists ? prev.map((p) => (p.id === saved.id ? { ...p, ...saved } : p)) : [saved, ...prev];
+    });
+  };
+
+  const toggleActive = async (project) => {
+    const closing = project.is_active;
+    if (closing && !window.confirm(`Close "${project.title}"? Freelancers will no longer see it or apply.`)) return;
+    setBusyId(project.id);
+    try {
+      const response = await api.patch(`/projects/${project.id}/`, { is_active: !project.is_active });
+      setProjects((prev) => prev.map((p) => (p.id === project.id ? { ...p, ...response.data } : p)));
+      toast.success(closing ? 'Project closed' : 'Project reopened');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not update the project.'));
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const activeProjects = [
-    { id: 101, title: 'Build E-commerce Backend', candidates: 5, topMatch: '96%', tech: ['Django', 'Python', 'PostgreSQL'] },
-    { id: 102, title: 'Design Landing Page', candidates: 2, topMatch: '82%', tech: ['React', 'Tailwind', 'Figma'] },
-  ];
+  const deleteProject = async (project) => {
+    if (!window.confirm(`Delete "${project.title}" and all its proposals? This cannot be undone.`)) return;
+    setBusyId(project.id);
+    try {
+      await api.delete(`/projects/${project.id}/`);
+      setProjects((prev) => prev.filter((p) => p.id !== project.id));
+      toast.success('Project deleted');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not delete the project.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const subNav = (
+    <div className="bg-white border-b border-gray-200 px-4 sm:px-6 lg:px-10 py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shadow-sm">
+      <div className="flex gap-6 text-sm font-medium overflow-x-auto max-w-full" role="tablist">
+        {TABS.map((item) => (
+          <button
+            key={item.value}
+            role="tab"
+            aria-selected={tab === item.value}
+            onClick={() => setTab(item.value)}
+            className={`pb-3 -mb-3 whitespace-nowrap transition cursor-pointer ${
+              tab === item.value
+                ? 'text-blue-600 border-b-2 border-blue-600 font-semibold'
+                : 'text-gray-600 hover:text-blue-600'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <button
+        onClick={() => setModalProject(null)}
+        className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg shadow-sm transition cursor-pointer"
+      >
+        <Plus className="w-4 h-4" aria-hidden="true" />
+        Post new project
+      </button>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-[#f4f5f7] text-gray-900 font-sans antialiased">
-      
-      {/* Top Header Bar */}
-      <header className="bg-[#1f2229] text-white px-6 lg:px-10 py-4 flex justify-between items-center shadow-md">
-        <div className="flex items-center space-x-8">
-          <h1 className="text-xl font-bold tracking-tight text-blue-400">
-            MatchWork-AI <span className="text-xs text-gray-400 font-normal ml-2">| Client Portal</span>
-          </h1>
-          <nav className="hidden md:flex space-x-6 text-sm font-medium text-gray-300">
-            <a href="#" className="hover:text-blue-400 transition">Dashboard</a>
-            <a href="#" className="hover:text-blue-400 transition">My Postings</a>
-            <a href="#" className="hover:text-blue-400 transition">Candidates</a>
-          </nav>
+    <ClientLayout actions={subNav}>
+      {loading ? (
+        <div className="flex items-center justify-center py-24 text-gray-500 gap-3">
+          <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+          Loading your projects...
         </div>
-
-        <div className="flex items-center space-x-6">
-          <div className="text-right hidden sm:block">
-            <span className="block text-xs text-gray-400">Client Account</span>
-            <span className="text-sm font-semibold text-green-400">Verified Partner</span>
-          </div>
-          <button 
-            onClick={handleLogout}
-            className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition shadow-sm cursor-pointer"
+      ) : error ? (
+        <div className="bg-white border border-red-200 rounded-xl p-6 text-center max-w-xl mx-auto">
+          <p className="text-red-700 font-medium">{error}</p>
+          <button
+            onClick={() => loadData()}
+            className="mt-4 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
           >
-            Logout
+            Try again
           </button>
         </div>
-      </header>
-
-      {/* Sub-Navigation Tabs Bar */}
-      <div className="bg-white border-b border-gray-200 px-6 lg:px-10 py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm">
-        <div className="flex space-x-8 text-sm font-medium">
-          <button className="text-blue-600 border-b-2 border-blue-600 pb-3 -mb-3 font-semibold">Overview</button>
-          <button className="text-gray-600 hover:text-blue-600 pb-3 -mb-3 transition">Active Projects</button>
-          <button className="text-gray-600 hover:text-blue-600 pb-3 -mb-3 transition">AI Matches</button>
-          <button className="text-gray-600 hover:text-blue-600 pb-3 -mb-3 transition">Billing</button>
-        </div>
-        <button className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm transition cursor-pointer">
-          + Post New Project
-        </button>
-      </div>
-
-      {/* Main Two-Column Content Layout */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-          
-          {/* Left Column - Metrics & Projects Feed (2 Spans) */}
           <div className="lg:col-span-2 space-y-6">
-            
-            {/* Quick Metrics Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
-                <h3 className="text-gray-500 text-xs font-semibold uppercase tracking-wider">Active Projects</h3>
-                <p className="text-3xl font-extrabold text-gray-900 mt-2">2</p>
-              </div>
-              <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
-                <h3 className="text-gray-500 text-xs font-semibold uppercase tracking-wider">Total Candidates</h3>
-                <p className="text-3xl font-extrabold text-gray-900 mt-2">7</p>
-              </div>
-            </div>
-
-            {/* Posted Projects List */}
-            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm space-y-6">
-              <h3 className="font-bold text-lg text-gray-900 border-b border-gray-100 pb-4">Your Posted Projects</h3>
-              
-              <div className="space-y-4">
-                {activeProjects.map((project) => (
-                  <div 
-                    key={project.id} 
-                    className="bg-gray-50 border border-gray-200/80 rounded-xl p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:border-blue-300 transition"
-                  >
-                    <div className="space-y-2">
-                      <h4 className="font-bold text-gray-900 text-base">{project.title}</h4>
-                      <p className="text-xs text-gray-500 font-medium">{project.candidates} candidates applied</p>
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {project.tech.map((t, idx) => (
-                          <span key={idx} className="bg-white border border-gray-300 text-gray-700 text-[11px] font-medium px-2.5 py-0.5 rounded shadow-2xs">
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="w-full md:w-auto flex md:flex-col justify-between items-center md:items-end border-t md:border-t-0 pt-3 md:pt-0 border-gray-200">
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-gray-400 block mb-1 md:text-right">Top AI Match</span>
-                        <span className="bg-blue-50 text-blue-700 text-xs font-bold px-3 py-1 rounded-full border border-blue-100 inline-block">
-                          {project.topMatch}
-                        </span>
-                      </div>
-                      <button className="mt-3 text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
-                        Review Candidates &rarr;
-                      </button>
-                    </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {stats.map(({ label, value, icon: Icon }) => (
+                <div key={label} className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm text-gray-500 font-medium">{label}</p>
+                    <Icon className="w-4 h-4 text-gray-400" aria-hidden="true" />
                   </div>
-                ))}
-              </div>
+                  <p className="text-3xl font-extrabold text-gray-900 mt-2">{value}</p>
+                </div>
+              ))}
             </div>
 
+            <section className="bg-white rounded-xl border border-gray-200 p-5 sm:p-6 shadow-sm">
+              <h2 className="font-bold text-lg text-gray-900 border-b border-gray-100 pb-4">Your posted projects</h2>
+
+              {visibleProjects.length === 0 ? (
+                <div className="text-center py-12">
+                  <p className="font-semibold text-gray-800">
+                    {projects.length === 0 ? 'You have not posted a project yet' : 'No projects in this list'}
+                  </p>
+                  {projects.length === 0 && (
+                    <>
+                      <p className="text-sm text-gray-500 mt-1">
+                        Post one and it appears on every freelancer's job feed right away.
+                      </p>
+                      <button
+                        onClick={() => setModalProject(null)}
+                        className="mt-4 px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                      >
+                        Post your first project
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <ul className="divide-y divide-gray-100">
+                  {visibleProjects.map((project) => (
+                    <li key={project.id} className="py-5 first:pt-5 last:pb-0">
+                      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                        <div className="min-w-0 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-bold text-gray-900">{project.title}</h3>
+                            <ProjectStatusBadge project={project} />
+                          </div>
+                          <p className="text-xs text-gray-500">
+                            {formatINR(project.budget)}, posted{' '}
+                            <time dateTime={project.created_at} title={fullDate(project.created_at)}>
+                              {timeAgo(project.created_at, now)}
+                            </time>
+                            , {project.bids_count} {project.bids_count === 1 ? 'proposal' : 'proposals'}
+                          </p>
+                          {project.required_skills?.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {project.required_skills.map((skill) => (
+                                <span
+                                  key={skill}
+                                  className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-medium px-2.5 py-0.5 rounded"
+                                >
+                                  {skill}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex md:flex-col items-center md:items-end justify-between gap-3 shrink-0">
+                          {typeof project.top_match === 'number' ? (
+                            <span
+                              className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1 rounded-full border ${matchTone(
+                                project.top_match
+                              )}`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                              Best applicant {project.top_match}%
+                            </span>
+                          ) : (
+                            <span className="text-xs text-gray-400">No proposals yet</span>
+                          )}
+                          <Link
+                            to={`/client-projects/${project.id}`}
+                            className="text-sm font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                          >
+                            Review candidates &rarr;
+                          </Link>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-4 mt-3 text-xs font-semibold">
+                        <button
+                          onClick={() => setModalProject(project)}
+                          className="flex items-center gap-1 text-gray-600 hover:text-gray-900 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          Edit
+                        </button>
+                        {project.status === 'open' && (
+                          <button
+                            onClick={() => toggleActive(project)}
+                            disabled={busyId === project.id}
+                            className="flex items-center gap-1 text-gray-600 hover:text-gray-900 cursor-pointer disabled:opacity-50"
+                          >
+                            <Power className="w-3.5 h-3.5" aria-hidden="true" />
+                            {project.is_active ? 'Close' : 'Reopen'}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => deleteProject(project)}
+                          disabled={busyId === project.id}
+                          className="flex items-center gap-1 text-red-600 hover:text-red-800 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Delete
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
 
-          {/* Right Sidebar Column (1 Span) */}
-          <div className="space-y-6">
-            
-            {/* Account Status Card */}
-            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm space-y-4">
-              <div className="flex justify-between items-center">
-                <h4 className="font-bold text-gray-800 text-sm">Client Profile Status</h4>
-                <span className="text-xs font-semibold text-green-700 bg-green-50 px-2.5 py-1 rounded-full border border-green-200">Verified</span>
-              </div>
-              
-              <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                <div className="bg-green-600 h-full w-full rounded-full"></div>
-              </div>
-
-              <p className="text-xs text-gray-600 leading-relaxed">
-                Your company profile is fully verified to post assignments and receive instant AI candidate match analyses.
-              </p>
-
-              <button className="w-full border border-blue-600 text-blue-600 hover:bg-blue-50 text-xs font-bold py-2.5 rounded-lg transition cursor-pointer">
-                Edit Organization Profile
-              </button>
+          <aside className="space-y-6">
+            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+              <h3 className="font-bold text-gray-800 text-sm">Your rating from freelancers</h3>
+              {myReviews.length ? (
+                <div className="flex items-center gap-2 mt-3">
+                  <span className="text-3xl font-extrabold text-gray-900">
+                    {(myReviews.reduce((t, r) => t + r.score, 0) / myReviews.length).toFixed(1)}
+                  </span>
+                  <Stars value={myReviews.reduce((t, r) => t + r.score, 0) / myReviews.length} />
+                  <span className="text-sm text-gray-500">({myReviews.length})</span>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500 mt-2">Freelancers you hire can rate you after a project is completed.</p>
+              )}
             </div>
 
-            {/* Escrow & Billing Card */}
-            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm flex justify-between items-center">
-              <div>
-                <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Escrow Balance</h4>
-                <p className="text-xl font-extrabold text-gray-900 mt-1">₹0.00 INR</p>
-              </div>
-              <button className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-lg shadow-sm transition cursor-pointer">
-                Add Funds
-              </button>
+            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+              <h3 className="font-bold text-gray-800 text-sm mb-4">Latest proposals</h3>
+              {recentBids.length === 0 ? (
+                <p className="text-sm text-gray-500">Proposals from freelancers will appear here.</p>
+              ) : (
+                <ul className="space-y-4">
+                  {recentBids.map((bid) => (
+                    <li key={bid.id}>
+                      <Link to={`/client-projects/${bid.project}`} className="flex items-start gap-3 group">
+                        <Avatar
+                          name={bid.freelancer_profile?.name}
+                          photo={bid.freelancer_profile?.photo}
+                          size="w-9 h-9 text-sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-gray-900 truncate group-hover:text-blue-700">
+                            {bid.freelancer_profile?.name}
+                          </p>
+                          <p className="text-xs text-gray-500 truncate">
+                            {bid.project_title}, {timeAgo(bid.applied_at, now)}
+                          </p>
+                        </div>
+                        <StatusBadge status={bid.status} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
-          </div>
-
+            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+              <h3 className="font-bold text-gray-800 text-sm">How AI matching ranks freelancers</h3>
+              <ul className="mt-3 space-y-2 text-sm text-gray-600">
+                <li>65% skills: how many of your required skills appear on their resume.</li>
+                <li>20% resume fit: how closely their resume wording matches your description.</li>
+                <li>15% experience: years stated on the resume, full marks at 5 or more.</li>
+              </ul>
+            </div>
+          </aside>
         </div>
-      </main>
-    </div>
+      )}
+
+      {modalProject !== undefined && (
+        <PostJobModal project={modalProject} onClose={() => setModalProject(undefined)} onSaved={handleSaved} />
+      )}
+    </ClientLayout>
   );
 }

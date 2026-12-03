@@ -24,6 +24,10 @@ class Project(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Mutual closure: the project completes only when both sides have approved
+    client_approved_at = models.DateTimeField(null=True, blank=True)
+    freelancer_approved_at = models.DateTimeField(null=True, blank=True)
+
     def __str__(self):
         return self.title
 
@@ -74,3 +78,32 @@ class SkillTaxonomy(models.Model):
 
     def __str__(self):
         return self.skill_name
+
+
+class Payment(models.Model):
+    """
+    A payment the client made outside the platform (bank transfer / UPI) and recorded here with its UTR.
+    The freelancer checks their bank statement and confirms it as received, or reports it as not received.
+    """
+    KIND_CHOICES = (('advance', 'Advance'), ('milestone', 'Part payment'), ('final', 'Final payment'))
+    STATUS_CHOICES = (('submitted', 'Awaiting confirmation'), ('received', 'Received'), ('not_received', 'Not received'))
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='payments')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    utr_number = models.CharField(max_length=30)
+    paid_on = models.DateField()
+    method = models.CharField(max_length=20, default='bank_transfer')  # bank_transfer, upi, imps, neft, rtgs
+    client_note = models.CharField(max_length=300, blank=True, default='')
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default='submitted')
+    freelancer_note = models.CharField(max_length=300, blank=True, default='')
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-submitted_at']
+        constraints = [models.UniqueConstraint(fields=['project', 'utr_number'], name='unique_utr_per_project')]
+
+    def __str__(self):
+        return f'{self.get_kind_display()} {self.amount} for {self.project}'
+

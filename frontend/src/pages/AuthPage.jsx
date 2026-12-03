@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 // import './App.css'; // Agar tailwind ya custom CSS use kar rahe hain
 import { useNavigate } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
+import { setCredentials } from '../store/slices/authSlice';
 
 export default function AuthPage() {
   const navigate = useNavigate();
+  const dispatch = useDispatch();
   const [isLogin, setIsLogin] = useState(true); // Toggle between Login and Signup
   const [formData, setFormData] = useState({
     username: '',
@@ -42,9 +45,17 @@ export default function AuthPage() {
 
       if (isLogin) {
         setSuccess('Login successful! Redirecting...');
-        const role = String(data.role || '').toLowerCase();
-        localStorage.setItem('access_token', data.access);
+        const token = data.token || data.access;
+        const user = data.user || {};
+        const role = String(user.role || data.role || '').toLowerCase();
+        localStorage.setItem('access_token', token);
         localStorage.setItem('role', role);
+        localStorage.setItem('matchwork_token', token);
+        localStorage.setItem('matchwork_user', JSON.stringify(user));
+        if (data.refresh) {
+          localStorage.setItem('matchwork_refresh', data.refresh);
+        }
+        dispatch(setCredentials({ token, user }));
         navigate(`/${role}-dashboard`, { replace: true });
       } else {
         setSuccess('Account created successfully! Please login.');

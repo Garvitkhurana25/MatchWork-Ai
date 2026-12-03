@@ -10,9 +10,14 @@ export const registerUser = createAsyncThunk(
   async (payload, { rejectWithValue }) => {
     try {
       const response = await api.post('/auth/register/', payload);
-      const { token, user } = response.data;
+      
+      // Safely extract the token whether Django SimpleJWT sends 'access' or 'token'
+      const token = response.data.access || response.data.token;
+      const user = response.data.user;
+      
       localStorage.setItem('matchwork_token', token);
       localStorage.setItem('matchwork_user', JSON.stringify(user));
+      
       return { token, user };
     } catch (err) {
       return rejectWithValue(err.response?.data || { detail: err.message });
@@ -25,9 +30,14 @@ export const loginUser = createAsyncThunk(
   async (payload, { rejectWithValue }) => {
     try {
       const response = await api.post('/auth/login/', payload);
-      const { token, user } = response.data;
+      
+      // Safely extract the token whether Django SimpleJWT sends 'access' or 'token'
+      const token = response.data.access || response.data.token;
+      const user = response.data.user;
+      
       localStorage.setItem('matchwork_token', token);
       localStorage.setItem('matchwork_user', JSON.stringify(user));
+      
       return { token, user };
     } catch (err) {
       return rejectWithValue(err.response?.data || { detail: err.message });
@@ -56,13 +66,17 @@ export const fetchCurrentUser = createAsyncThunk(
 const storedUser = localStorage.getItem('matchwork_user');
 const storedToken = localStorage.getItem('matchwork_token');
 
+// Safeguard against the literal string "undefined" being saved in local storage
+const isValidToken = storedToken && storedToken !== 'undefined';
+const isValidUser = storedUser && storedUser !== 'undefined';
+
 const initialState = {
-  user: storedUser ? JSON.parse(storedUser) : null,
-  token: storedToken || null,
-  isAuthenticated: !!storedToken && !!storedUser,
+  user: isValidUser ? JSON.parse(storedUser) : null,
+  token: isValidToken ? storedToken : null,
+  isAuthenticated: isValidToken && isValidUser,
   loading: false,
   error: null,
-  roleSelected: 'FREELANCER', // Default role for registration form
+  roleSelected: 'FREELANCER',
 };
 
 // ──────────────────────────────────────────────────────────────
@@ -76,12 +90,20 @@ const authSlice = createSlice({
     setRoleSelected: (state, action) => {
       state.roleSelected = action.payload;
     },
+    setCredentials: (state, action) => {
+      state.user = action.payload.user;
+      state.token = action.payload.token;
+      state.isAuthenticated = true;
+    },
     logout: (state) => {
       state.user = null;
       state.token = null;
       state.isAuthenticated = false;
       localStorage.removeItem('matchwork_token');
+      localStorage.removeItem('matchwork_refresh');
       localStorage.removeItem('matchwork_user');
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('role');
     },
     clearError: (state) => {
       state.error = null;
@@ -137,5 +159,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { setRoleSelected, logout, clearError } = authSlice.actions;
+export const { setRoleSelected, setCredentials, logout, clearError } = authSlice.actions;
 export default authSlice.reducer;

@@ -10,6 +10,8 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
+from datetime import timedelta
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -40,7 +42,9 @@ INSTALLED_APPS = [
     'rest_framework',
     'accounts',
     'projects',
+    'adminpanel',
     'corsheaders',
+    'rest_framework_simplejwt', 
 ]
 
 MIDDLEWARE = [
@@ -77,16 +81,51 @@ WSGI_APPLICATION = 'core.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': 'postgres',                               # Supabase wala database name
-        'USER': 'postgres',                               # Supabase wala username
-        'PASSWORD': 'Matchwork@1021033',        # <-- Yahan apna Supabase ka actual password dalein!
-        'HOST': 'db.rddzbrpisrncntjclcll.supabase.co',    # Aapka Supabase Host URL
-        'PORT': '5432',
+def _load_env_file(path):
+    """Read KEY=VALUE lines from backend/.env into the environment (values already set win)."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_env_file(BASE_DIR / '.env')
+
+# MATCHWORK_DB chooses which database Django uses (set it in backend/.env):
+#   sqlite   -> local file db.sqlite3, works offline (default)
+#   postgres -> any PostgreSQL server: local pgAdmin install or Supabase (use the Session pooler host)
+MATCHWORK_DB = os.environ.get('MATCHWORK_DB', 'sqlite').lower()
+
+if MATCHWORK_DB in ('postgres', 'postgresql', 'supabase'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get('DB_NAME', 'postgres'),
+            'USER': os.environ.get('DB_USER', 'postgres'),
+            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '5432'),
+            # Keep connections open for a minute instead of reconnecting on every request
+            'CONN_MAX_AGE': 60,
+            'CONN_HEALTH_CHECKS': True,
+            'OPTIONS': {
+                'sslmode': os.environ.get('DB_SSLMODE', 'prefer'),
+                # Fail after 10 seconds instead of hanging when the server cannot be reached
+                'connect_timeout': 10,
+            },
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
@@ -124,6 +163,10 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
+# Uploaded files (freelancer resumes)
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
@@ -134,3 +177,15 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ),
+}
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(days=1),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    'AUTH_HEADER_TYPES': ('Bearer',),
+}

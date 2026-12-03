@@ -1,0 +1,1777 @@
+==============================================================================
+ MATCHWORK-AI  -  FULL PROJECT EXPLANATION FOR UNIVERSITY VIVA / EXTERNAL EXAM
+ (English + Hinglish, with possible examiner questions and model answers)
+==============================================================================
+
+HOW TO READ THIS FILE
+  - Every topic has an [EN] block (English) and a [HG] block (Hinglish =
+    Hindi written in English letters). Use whichever you are comfortable with.
+  - Part A explains the project. Part B is a bank of examiner questions with
+    answers in both languages. Part C lists honest limitations and "what-if"
+    (possibility) questions - examiners love these, so prepare them.
+  - Everything below was written after reading the actual source code of this
+    repository (backend/ = Django, frontend/ = React). File names are given so
+    you can open the code while answering.
+
+TABLE OF CONTENTS
+  PART A - PROJECT EXPLANATION
+   1.  Project in one minute (idea / pitch)
+   2.  Problem statement and objectives
+   3.  Users and roles (Client, Freelancer, Admin)
+   4.  Technology stack and why each was chosen
+   5.  Folder structure
+   6.  Architecture (how the pieces talk)
+   7.  Database design (all tables)
+   8.  Authentication: register, login, JWT, token refresh
+   9.  Freelancer profile, resume upload, resume parsing ("the AI input")
+  10.  Client profile and verification badges
+  11.  Posting a project
+  12.  The AI matching engine (formula + worked example)
+  13.  Bidding and hiring
+  14.  Escrow-style payment workflow with UTR
+  15.  Mutual completion and hire-gated ratings
+  16.  Admin panel: analytics, moderation, PDF/Excel reports
+  17.  Django admin site (/admin/)
+  18.  Frontend (React): routes, state, API layer, key components
+  19.  Complete API list
+  20.  Security and data-integrity decisions
+  21.  End-to-end walkthrough of one project
+  22.  Testing
+  23.  How to run the project
+  PART B - EXAMINER QUESTIONS AND ANSWERS (EN + HG)
+  PART C - LIMITATIONS, IMPROVEMENTS, "WHAT IF" QUESTIONS
+  PART D - 2-MINUTE CHEAT SHEET
+
+
+##############################################################################
+# PART A - PROJECT EXPLANATION
+##############################################################################
+
+==============================================================================
+ 1. PROJECT IN ONE MINUTE
+==============================================================================
+[EN]
+MatchWork-AI is a freelance marketplace web application (like a small Upwork
+or Freelancer.com). Clients post projects. Freelancers upload a resume and
+apply ("bid"). The "AI" part: the system reads the resume (PDF/DOCX), extracts
+skills and years of experience, and computes a 0-100 compatibility score
+between every freelancer and every project. Freelancers see the best-fitting
+jobs first; clients see the best-fitting proposals/freelancers first.
+
+Two further features make it more than a basic CRUD site:
+  (a) An escrow-STYLE payment record based on UTR numbers. The platform never
+      holds or moves money. The client pays the freelancer directly by bank
+      transfer/UPI and records the transfer with its UTR (the bank's
+      transaction reference). The freelancer checks their own bank statement
+      and confirms "Received" or "Not received". Both sides see one shared,
+      auditable record.
+  (b) An Admin panel with analytics, moderation (suspend users, hide jobs,
+      etc.) and downloadable PDF / Excel reports.
+
+[HG]
+MatchWork-AI ek freelance marketplace website hai (chhota Upwork jaisa).
+Client project post karta hai. Freelancer apna resume upload karke apply
+(bid) karta hai. "AI" wala part yeh hai ki system resume (PDF/DOCX) padhta
+hai, skills aur experience nikalta hai, aur har freelancer aur har project ke
+beech 0-100 ka compatibility score banata hai. Freelancer ko sabse suitable
+jobs upar dikhti hain, aur client ko sabse suitable proposals/freelancers
+upar dikhte hain.
+
+Do aur cheezein isse simple CRUD site se alag banati hain:
+  (a) UTR based escrow-STYLE payment record. Platform khud paisa hold ya
+      transfer NAHI karta. Client seedha freelancer ko bank transfer/UPI se
+      paisa bhejta hai aur UTR (bank ka transaction reference number) ke saath
+      record karta hai. Freelancer apna bank statement check karke "Received"
+      ya "Not received" mark karta hai. Dono ko ek hi shared, auditable record
+      dikhta hai - "maine bheja tha" vs "mujhe nahi mila" ka jhagda khatam.
+  (b) Admin panel: analytics, moderation (user suspend, job hide, etc.) aur
+      PDF / Excel report download.
+
+
+==============================================================================
+ 2. PROBLEM STATEMENT AND OBJECTIVES
+==============================================================================
+[EN]
+Problems in ordinary freelance sites:
+  1. Clients get many unsorted proposals; freelancers see many unsorted jobs.
+  2. Skills on a profile are typed manually and are often incomplete.
+  3. Payment disputes ("I paid" / "I did not receive") have no neutral record.
+  4. Reviews can be biased - the second reviewer reads the first review and
+     retaliates.
+  5. Platform owners need to monitor and moderate users, jobs and payments.
+
+Objectives:
+  - Automatically extract skills from resumes (no manual typing needed).
+  - Rank jobs and proposals by a transparent, explainable score.
+  - Provide a UTR-based payment confirmation trail between client and
+    freelancer.
+  - Allow fair, simultaneous (blind) reviews after a project is completed.
+  - Give the admin a dashboard, moderation tools and exportable reports.
+
+[HG]
+Normal freelance sites ki problems:
+  1. Client ko bahut saare unsorted proposals milte hain; freelancer ko bahut
+     saari unsorted jobs.
+  2. Profile pe skills manually likhni padti hain, aksar adhoori hoti hain.
+  3. Payment dispute ("maine pay kiya" / "mujhe nahi mila") ka koi neutral
+     record nahi hota.
+  4. Reviews biased ho sakte hain - dusra bande pehla review padhke badla leta
+     hai (retaliation).
+  5. Platform owner ko users, jobs aur payments monitor/moderate karne padte
+     hain.
+
+Objectives:
+  - Resume se skills automatically nikalna (manual typing nahi).
+  - Jobs aur proposals ko ek transparent, explainable score se rank karna.
+  - Client aur freelancer ke beech UTR based payment confirmation trail.
+  - Project complete hone ke baad fair, simultaneous (blind) reviews.
+  - Admin ke liye dashboard, moderation tools aur exportable reports.
+
+
+==============================================================================
+ 3. USERS AND ROLES
+==============================================================================
+[EN]
+Three roles are stored in User.role (accounts/models.py):
+
+  CLIENT      posts projects, sees proposals ranked by AI match, shortlists /
+              hires / rejects, records payments with UTR, approves completion,
+              rates the freelancer, edits a company profile.
+  FREELANCER  edits profile (photo, headline, hourly rate, experience,
+              education), uploads resume, browses an AI-ranked job feed, applies
+              with proposal + amount + delivery days, adds bank (payout)
+              details, confirms received payments, approves completion, rates
+              the client.
+  ADMIN       sees analytics, lists users/projects/bids/payments, approves or
+              suspends users, hides/restores open jobs, rejects bids, overrides
+              payment status, downloads reports.
+
+Only "client" and "freelancer" can sign up from the website
+(RegisterSerializer allows only those two). Admins are created with
+`python manage.py createsuperuser`; at first login the LoginView sets the role
+of a superuser to "admin" so the React app can route them.
+
+[HG]
+User.role me teen roles hote hain:
+  CLIENT      project post karta hai, AI match ke hisaab se proposals dekhta
+              hai, shortlist/hire/reject karta hai, UTR ke saath payment record
+              karta hai, completion approve karta hai, freelancer ko rate
+              karta hai.
+  FREELANCER  profile edit karta hai, resume upload karta hai, AI-ranked job
+              feed dekhta hai, proposal + amount + delivery days ke saath apply
+              karta hai, bank details add karta hai, payment "received"
+              confirm karta hai, completion approve karta hai, client ko rate
+              karta hai.
+  ADMIN       analytics dekhta hai, users/projects/bids/payments ki list,
+              user approve/suspend, job hide/restore, bid reject, payment
+              status override, reports download.
+
+Website se sirf "client" aur "freelancer" signup kar sakte hain. Admin
+`createsuperuser` command se banta hai; pehle login pe LoginView superuser ka
+role "admin" set kar deta hai taaki React app sahi dashboard pe bheje.
+
+
+==============================================================================
+ 4. TECHNOLOGY STACK AND WHY
+==============================================================================
+[EN]
+BACKEND
+  Python + Django 5.2          batteries-included web framework: ORM, auth,
+                               admin site, migrations.
+  Django REST Framework (DRF)  builds the JSON REST API: serializers (validate
+                               + convert), ViewSets, permissions.
+  SimpleJWT                    stateless token auth (access 1 day, refresh 7).
+  django-cors-headers          lets the React dev server (port 5173) call the
+                               API (port 8000).
+  SQLite (default) / PostgreSQL / Supabase
+                               chosen with MATCHWORK_DB in backend/.env.
+  pypdf (and fallbacks PyPDF2, pdfplumber, pdfminer.six)   read PDF text.
+  zipfile + ElementTree        read DOCX text (a DOCX is a ZIP of XML).
+  openpyxl                     create Excel reports.
+  reportlab                    create PDF reports.
+FRONTEND
+  React 19 + Vite 8            component UI + very fast dev server/bundler.
+  React Router 7               client-side routing, protected routes.
+  Redux Toolkit + react-redux  global auth state (user, token).
+  Axios                        HTTP client with interceptors (token attach,
+                               auto-refresh).
+  Tailwind CSS 3               utility-first styling.
+  react-hot-toast, lucide-react   notifications and icons.
+
+[HG]
+BACKEND
+  Python + Django 5.2          batteries-included framework: ORM, auth, admin
+                               site, migrations sab built-in.
+  Django REST Framework        JSON REST API banane ke liye: serializers
+                               (validation), ViewSets, permissions.
+  SimpleJWT                    stateless token login (access 1 din, refresh 7).
+  django-cors-headers          React (5173) ko Django (8000) call karne deta hai.
+  SQLite / PostgreSQL / Supabase   backend/.env ke MATCHWORK_DB se choose hota
+                               hai. Default SQLite (offline chalta hai).
+  pypdf (+ fallback libraries) PDF se text nikalne ke liye.
+  zipfile + ElementTree        DOCX padhne ke liye (DOCX ek ZIP hai XML ka).
+  openpyxl / reportlab         Excel / PDF report ke liye.
+FRONTEND
+  React 19 + Vite              component based UI + fast dev server.
+  React Router                 page routing + protected routes.
+  Redux Toolkit                global auth state.
+  Axios                        API calls; interceptor token lagata hai aur
+                               expire hone pe refresh karta hai.
+  Tailwind CSS                 styling.
+
+
+==============================================================================
+ 5. FOLDER STRUCTURE
+==============================================================================
+matchwork-ai/
+  backend/
+    manage.py
+    core/                settings.py, urls.py (root router), wsgi/asgi
+    accounts/            User, FreelancerProfile, ClientProfile, PayoutDetail,
+                         Experience, Education; resume_parser.py; register /
+                         login / profile / resume / payout views
+    projects/            Project, Bid, Rating, SkillTaxonomy, Payment;
+                         matching.py (AI score), escrow.py (payments),
+                         ratings.py, client_profile.py, views.py, serializers.py
+    adminpanel/          views.py (stats, lists, actions), exports.py (PDF/XLSX),
+                         tests.py (the only real test-suite)
+    matching/tasks.py    EXPERIMENTAL Celery + spaCy + TF-IDF version of the
+                         matcher. NOT installed in INSTALLED_APPS and not used
+                         by the running app (see Part C).
+    requirements.txt, db.sqlite3, media/ (uploaded resumes/photos)
+  frontend/
+    src/main.jsx, App.jsx           entry + routes
+    src/store/                      Redux store, authSlice, api.js (Axios)
+    src/pages/                      AuthPage, Client/*, Freelancer/*, Admin/*
+    src/components/                 ui/, client/, freelancer/, admin/, shared
+                                    (EscrowPanel, RatingPanel, Stars ...)
+  MatchWork-Screenshots/            screenshots of admin/client/freelancer
+  SETUP_COMMANDS.md                 original setup notes
+  MatchWork-AI_Documentation.docx/pdf   project report
+
+[HG]
+Upar diya structure hi hai. Yaad rakhne ke liye: backend = 3 Django apps
+(accounts = users/profile/resume, projects = jobs/bids/payments/ratings +
+matching engine, adminpanel = admin APIs/reports). frontend = React app jisme
+pages (screens) aur components (reusable pieces) hain. matching/tasks.py ek
+experimental Celery+spaCy version hai jo abhi live app me use nahi hota.
+
+
+==============================================================================
+ 6. ARCHITECTURE
+==============================================================================
+[EN]
+Classic 3-tier, client-server architecture with a REST API:
+
+   Browser (React SPA, port 5173)
+        |  HTTP + JSON, header "Authorization: Bearer <JWT>"
+        v
+   Django REST API (port 8000)  - routes under /api/v1/
+        |  Django ORM
+        v
+   Database (SQLite or PostgreSQL)      + media/ folder for uploaded files
+
+Root URL file (core/urls.py):
+   /admin/            Django's built-in admin site
+   /api/v1/auth/      accounts app (register, login, profile, resume, payout,
+                      experience, education, token refresh)
+   /api/v1/admin/     adminpanel app (stats, lists, actions, export)
+   /api/v1/           projects app (projects, bids, ratings, payments, escrow,
+                      job feed, client profile, skills)
+
+The AI matcher is plain Python inside the Django process (no separate model
+server, no Redis, no Celery). Resume parsing also runs synchronously during the
+upload request. That keeps the project easy to run on a student laptop.
+
+[HG]
+Yeh classic 3-tier architecture hai: Browser (React) -> Django REST API ->
+Database. React har request me header bhejta hai "Authorization: Bearer
+<JWT>". Django ORM database se baat karta hai. Uploaded files media/ folder me
+save hoti hain.
+
+AI matcher alag server nahi hai - normal Python code hai jo Django ke andar
+hi chalta hai. Resume parsing bhi upload request ke dauran synchronously hoti
+hai. Isliye Celery/Redis ki zaroorat nahi, student laptop pe aasani se chalta
+hai.
+
+
+==============================================================================
+ 7. DATABASE DESIGN
+==============================================================================
+[EN]  (all models read from accounts/models.py and projects/models.py)
+
+ User  (extends Django AbstractUser)
+   email (UNIQUE, used as login field), username, password (hashed),
+   role (freelancer/client/admin), is_verified (set by admin), is_active
+   (False = suspended), date_joined, last_login.
+
+ FreelancerProfile   (1-to-1 with User)
+   resume_file (pdf/docx, max 2 MB), profile_photo (jpg/png/webp, max 2 MB),
+   display_name, headline, about, phone, hourly_rate,
+   resume_text (extracted text, max 50,000 chars),
+   extracted_skills  JSON: {"skills": [...], "experience_years": n,
+                            "experience_level": "Junior"...},
+   resume_parsed_at, profile_completeness_score (0-100).
+
+ ClientProfile       (1-to-1 with User)
+   company_name, industry, website, city, country, bio, phone, logo,
+   phone_verified (admin only).
+
+ PayoutDetail        (1-to-1 with FreelancerProfile)
+   account_holder_name, account_number, ifsc_code, branch_name.
+
+ Experience / Education   (many per FreelancerProfile)
+   designation, company, start/end date | level (10th..master), institution,
+   years, CGPA or percentage.
+
+ Project             (many per ClientProfile)
+   title, description_raw, budget, is_active (False = hidden/closed),
+   extracted_requirements JSON {"skills": [...]}, status
+   (open / in_progress / completed), client_approved_at,
+   freelancer_approved_at.
+
+ Bid                 (a freelancer's application to a project)
+   project (FK), freelancer (FK), proposal, bid_amount, delivery_time_days,
+   compatibility_score (0-1, stored at apply time), status
+   (applied / shortlisted / hired / rejected).
+
+ Payment             (one money transfer recorded by the client)
+   project (FK), kind (advance / milestone / final), amount, utr_number,
+   paid_on, method, client_note, status (submitted / received / not_received),
+   freelancer_note, submitted_at, verified_at.
+   Constraint: UNIQUE(project, utr_number).
+
+ Rating              (review)
+   project, rated_by (User), rated_user (User), score 1-5, review_text.
+
+ SkillTaxonomy       admin-editable skill names + synonyms that extend the
+                     built-in skill catalogue used by the parser.
+
+Relationships in words: one User has one profile (freelancer OR client). A
+client has many Projects. A Project has many Bids and many Payments. A
+FreelancerProfile has many Bids. Ratings link two Users for one Project.
+
+[HG]
+Tables upar diye hain. Simple words me:
+  - Ek User ka ek profile hota hai (freelancer ya client) - one-to-one.
+  - Ek Client ke bahut saare Projects ho sakte hain - one-to-many.
+  - Ek Project pe bahut saari Bids aur Payments ho sakti hain.
+  - Ek Freelancer ki bahut saari Bids ho sakti hain.
+  - Rating do Users ko ek Project ke through jodti hai (kisne kisko rate kiya).
+Important design choices:
+  - email UNIQUE hai aur login field hai.
+  - UNIQUE(project, utr_number) - ek hi project me same UTR do baar nahi.
+  - extracted_skills aur extracted_requirements JSON fields hain taaki
+    skills ki list flexible rahe (alag table nahi banani padi).
+  - compatibility_score bid ke time pe save hota hai (0 se 1), screen pe %
+    me dikhta hai.
+  - Payment table kabhi delete nahi hoti (audit trail).
+
+
+==============================================================================
+ 8. AUTHENTICATION
+==============================================================================
+[EN]
+REGISTER  POST /api/v1/auth/register/  {username, email, password, role}
+  RegisterSerializer: role must be client or freelancer. It creates the user
+  with create_user (password hashed by Django - PBKDF2), sets the role, and
+  automatically creates the matching profile (ClientProfile or
+  FreelancerProfile).
+
+LOGIN  POST /api/v1/auth/login/  {email (or username), password}
+  LoginView calls Django's authenticate() with email first, then username. If
+  valid and active it creates a RefreshToken (SimpleJWT) and returns:
+     { token: <access JWT>, refresh: <refresh JWT>,
+       user: {id, username, email, role} }
+  Suspended users (is_active=False) fail authentication -> 401.
+
+JWT: a signed token containing the user id and expiry. Access token lasts 1
+day, refresh token 7 days (settings.py SIMPLE_JWT). The server stores no
+session; every API request carries the token, and DRF's JWTAuthentication
+verifies the signature.
+
+FRONTEND SIDE (AuthPage.jsx + store/api.js)
+  - After login it saves token, refresh token, user and role in localStorage
+    and navigates to /<role>-dashboard.
+  - Axios request interceptor adds "Authorization: Bearer <token>".
+  - Axios response interceptor: on HTTP 401 it calls /auth/token/refresh/ ONCE
+    with the refresh token, stores the new access token and repeats the failed
+    request. Several simultaneous failures share one refresh (refreshPromise).
+    If refresh fails it clears storage and redirects to /login.
+  - ProtectedRoute.jsx checks localStorage ("access_token" and "role"). If the
+    role doesn't match, it redirects to the user's own dashboard.
+  IMPORTANT: this is only a UI convenience. Real security is in the backend,
+  where every view checks request.user.role / ownership.
+
+[HG]
+REGISTER: user username/email/password/role bhejta hai. Sirf client ya
+freelancer allowed hai. Password Django hash karke (PBKDF2) save karta hai aur
+role ke hisaab se profile automatically ban jaati hai.
+
+LOGIN: email ya username + password. Sahi hone pe server do tokens deta hai:
+access (1 din) aur refresh (7 din), saath me user ka role. Suspended user ka
+login 401 se fail hota hai.
+
+JWT kya hai? Ek signed token jisme user id aur expiry hoti hai. Server session
+store nahi karta (stateless); har request me token aata hai aur server
+signature verify karta hai.
+
+Frontend: login ke baad token localStorage me save hota hai. Axios interceptor
+har request me token lagata hai. Agar 401 aaye to ek baar refresh token se naya
+access token leke wahi request dobara bhejta hai. Refresh bhi fail ho to user
+ko /login pe bhej deta hai. ProtectedRoute sirf UI level pe role check karta
+hai; asli security backend ke permissions me hai.
+
+
+==============================================================================
+ 9. FREELANCER PROFILE, RESUME UPLOAD AND PARSING  (the "AI input")
+==============================================================================
+[EN]
+Endpoints (accounts/views.py):
+  GET/PATCH /auth/profile/ and /auth/profile/update/   edit profile
+  POST /auth/freelancers/me/resume/    upload PDF/DOCX (form field "resume")
+  PUT  /auth/freelancers/me/resume/    re-analyse the stored resume
+  GET/PUT /auth/payout/                bank details
+  /auth/experience/ , /auth/education/ full CRUD of the user's own entries
+
+Upload validation (defence in depth):
+  1. FileExtensionValidator: only .pdf or .docx.
+  2. validate_resume_size: max 2 MB.
+  3. validate_resume_file checks the file's MAGIC BYTES: a PDF must start with
+     "%PDF-", a DOCX must start with the ZIP signature "PK\x03\x04". So
+     renaming virus.exe to cv.pdf fails.
+
+Parsing pipeline (accounts/resume_parser.py -> analyse_resume):
+  Step 1  read text: PDF via pypdf (tries PyPDF2, pdfplumber, pdfminer if the
+          previous is missing/returns nothing); DOCX by unzipping and reading
+          word/document.xml paragraphs.
+  Step 2  clean_text: remove NUL / control characters (PostgreSQL rejects
+          NULs) and squeeze whitespace.
+  Step 3  extract_experience_years: regex patterns such as "3+ years of
+          experience" or "experience: 2 years"; takes the largest value
+          (0 < value <= 40).
+  Step 4  extract_skills: dictionary matching against SKILL_CATALOGUE (about
+          90 canonical skills, each with aliases, e.g. React -> react,
+          reactjs, react.js). A custom word-boundary regex is used so that
+          names like c++, c#, .net, node.js match correctly and "java" does not
+          match inside "javascript". Extra skills/synonyms can be added at
+          runtime by admins through SkillTaxonomy rows; the compiled pattern
+          cache refreshes only when that table changes.
+  Step 5  experience_level: <1 Entry, <3 Junior, <6 Mid, else Senior.
+  Step 6  store: resume_text, extracted_skills JSON, resume_parsed_at.
+
+Profile completeness score (serializers.py, out of 100):
+  photo 15 + display name 10 + about/headline 15 + hourly rate 20 +
+  resume 25 + skills found 15.
+
+Work-experience years from the Experience table: work_experience_years()
+merges overlapping jobs so the same time is counted once.
+
+[HG]
+Freelancer profile, experience, education, bank details sab alag endpoints se
+manage hote hain. Resume upload par teen checks lagte hain: (1) sirf .pdf/.docx,
+(2) maximum 2 MB, (3) MAGIC BYTES check - PDF "%PDF-" se shuru hona chahiye
+aur DOCX ZIP signature "PK" se. Isliye virus.exe ka naam badalke cv.pdf
+rakhne se kaam nahi chalega.
+
+Parsing steps:
+  1. Text nikalo (PDF: pypdf, nahi mila to fallback libraries; DOCX: unzip
+     karke word/document.xml padho).
+  2. Text clean karo (NUL/control characters hatao).
+  3. Experience years regex se nikalo ("3+ years of experience").
+  4. Skills nikalo: ~90 skills ki dictionary + aliases (React = reactjs =
+     react.js). Custom regex word-boundary use karta hai taaki c++, c#, .net
+     sahi match ho aur "java" ko "javascript" ke andar match na kare.
+  5. Experience level: <1 Entry, <3 Junior, <6 Mid, baaki Senior.
+  6. Result profile me save.
+
+NOTE: Yeh "AI" machine-learning model nahi hai; yeh rule-based NLP hai
+(dictionary + regex). Examiner puche to honestly yahi bolo (Q&A me answer hai).
+
+Profile completeness: photo 15, naam 10, about/headline 15, hourly rate 20,
+resume 25, skills mile 15 = total 100.
+
+
+==============================================================================
+ 10. CLIENT PROFILE AND VERIFICATION
+==============================================================================
+[EN]
+projects/client_profile.py. A client edits company name, industry, website,
+city, country, bio, phone, logo (GET/PATCH /client/profile/). Freelancers can
+view a client's PUBLIC profile (GET /clients/<id>/profile/) before applying;
+the public version hides email, phone and username (contact details stay
+private until a contract exists).
+
+Statistics are computed live from the database on each request (never stored,
+so they cannot go stale): total projects posted, completed, open, hires,
+hire rate % and total money spent (sum of payments confirmed Received).
+
+Three verification badges:
+  email   - User.is_verified (set by an admin)
+  phone   - ClientProfile.phone_verified (admin ticks it in Django admin;
+            changing the phone number resets it to False)
+  payment - client has at least one payment confirmed by a freelancer.
+
+[HG]
+Client apna company profile edit karta hai. Freelancer apply karne se pehle
+client ka PUBLIC profile dekh sakta hai - usme email/phone/username chhupe
+rehte hain (contract hone tak contact private).
+
+Stats (kitne project post kiye, complete, hire rate, total kharcha) har baar
+database se live calculate hote hain - kabhi purane nahi hote. Teen badges:
+email verified (admin set karta hai), phone verified (admin Django admin me
+tick karta hai; number badalne par reset), aur payment verified (kam se kam ek
+payment freelancer ne confirm ki ho).
+
+
+==============================================================================
+ 11. POSTING A PROJECT
+==============================================================================
+[EN]
+POST /api/v1/projects/ (ProjectViewSet.perform_create). Only role=client may
+create (else 403). Fields: title (>= 5 chars), description_raw (>= 30 chars),
+budget (>= 0) and required_skills (list, max 20, duplicates removed,
+case-insensitive). The server forces status='open', is_active=True and
+attaches the client profile (the client cannot spoof another owner).
+The skills are stored in extracted_requirements = {"skills": [...]}.
+
+Other behaviour:
+  - Listing supports filters: mine=true, status, active, search (each word
+    must appear in title or description), min_budget, max_budget.
+  - Annotated counts (num_bids, num_hired, best_match) are computed in the same
+    SQL query, avoiding the "N+1 query" problem.
+  - Only the owner (or staff) can edit/delete (_check_owner).
+  - Client can toggle is_active = hide / show a job from the dashboard.
+  - GET /skills/ returns the skill list for the skill picker in the UI.
+
+[HG]
+Sirf client project post kar sakta hai (warna 403). Title kam se kam 5 aur
+description kam se kam 30 characters ki honi chahiye. Server khud status=open
+aur owner set karta hai, client kisi aur ke naam se post nahi kar sakta.
+Skills list extracted_requirements JSON me save hoti hai.
+
+List me filters hain: search, budget range, status, mine. Bids ki count aur
+best match score ek hi SQL query me annotate hote hain (N+1 query problem
+avoid hota hai). Sirf owner edit/delete kar sakta hai.
+
+
+==============================================================================
+ 12. THE AI MATCHING ENGINE  (projects/matching.py)  *** MOST IMPORTANT ***
+==============================================================================
+[EN]
+Same scoring is used in two directions:
+   FreelancerMatcher : one freelancer vs many projects  -> job feed, and the
+                       score stored on a Bid when they apply.
+   ProjectMatcher    : one project vs many freelancers  -> "AI matches" and
+                       "live match" on proposals for the client.
+
+Inputs:
+  required skills of the project = skills the client listed
+                                   UNION skills detected in title+description
+                                   (extract_skills reused from resume parser)
+  freelancer skills             = extracted_skills["skills"] from the resume
+  freelancer text               = resume_text + headline + about
+  project text                  = title + description
+
+THREE COMPONENTS:
+  1. Skill coverage      = matched required skills / total required skills
+  2. Text similarity     = cosine similarity between word-count vectors of the
+                           resume text and the project text (bag of words,
+                           stop-words removed)
+  3. Experience factor   = min(years / 5, 1). Years = the larger of "years
+                           stated in the resume" and "years computed from
+                           Experience entries".
+
+FORMULA (combine()):
+  If the project has at least one detectable skill:
+        score = 0.65*coverage + 0.20*text_similarity + 0.15*experience
+  else:
+        score = 0.80*text_similarity + 0.20*experience
+  final = round(min(score,1.0) * 100)       -> an integer 0..100
+
+  Cosine similarity = (A . B) / (|A| * |B|)  where A and B are word-frequency
+  vectors; 1 = identical vocabulary, 0 = nothing in common.
+
+WORKED EXAMPLE
+  Project needs: React, Django, REST API, Docker      (4 skills)
+  Freelancer has: React, Django, REST API, Python     -> matched 3, missing
+                                                         Docker
+  coverage = 3/4 = 0.75
+  text similarity (cosine) computed = 0.30
+  experience: 3 years -> 3/5 = 0.60
+  score = 0.65*0.75 + 0.20*0.30 + 0.15*0.60
+        = 0.4875 + 0.06 + 0.09 = 0.6375  ->  64 / 100
+  The API also returns matched_skills and missing_skills, so the UI can
+  explain WHY (explainable AI).
+
+Where it is used:
+  - GET /freelancer/job-feed/ : open projects scored for the logged-in
+    freelancer. Sort = match (default), newest, budget_high, budget_low.
+    Filters: search, skills (project must need ALL), min/max budget,
+    hide_applied. If the freelancer has no resume/skills, match_score = None.
+  - POST /bids/ : score saved as compatibility_score (0-1).
+  - GET /projects/<id>/matches/ : ranks all freelancers with a resume for that
+    project (owner only). It skips people with score 0 or with no matching
+    skills AND text similarity < 10%, then returns top 20 (max 50).
+  - Bid serializer "live_match": the score is recomputed from the freelancer's
+    CURRENT resume so it stays correct if they updated the resume after
+    applying (shown only to clients).
+
+Performance: matcher objects precompute the freelancer's tokens once and are
+cached per project during one request.
+
+[HG]
+Yeh project ka dil hai. Ek hi scoring dono taraf use hoti hai:
+   FreelancerMatcher: ek freelancer vs bahut saare projects (job feed).
+   ProjectMatcher   : ek project vs bahut saare freelancers (client side).
+
+Teen cheezein dekhi jaati hain:
+  1. Skill coverage = project ki required skills me se kitni freelancer ke
+     paas hain (matched/total).
+  2. Text similarity = resume aur project description ke words ka cosine
+     similarity (bag-of-words).
+  3. Experience = min(years/5, 1) -> 5+ saal pe full marks.
+
+Formula:
+  Agar project me skills hain:  0.65*coverage + 0.20*text + 0.15*experience
+  Agar skills nahi mili:        0.80*text + 0.20*experience
+  Phir 100 se multiply karke round.
+
+Example: project ko 4 skills chahiye (React, Django, REST API, Docker).
+Freelancer ke paas 3 hain -> coverage 0.75. Text similarity 0.30, experience
+3 saal -> 0.6. Score = 0.65*0.75 + 0.20*0.30 + 0.15*0.6 = 0.6375 -> 64/100.
+Saath me matched aur missing skills bhi return hoti hain, isliye UI explain
+kar paata hai ki score kyun mila (explainable).
+
+Cosine similarity = (A.B)/(|A||B|). 1 matlab same vocabulary, 0 matlab kuch
+common nahi.
+
+Weights (65/20/15) kyun? Skills sabse zyada important hain, isliye 65%.
+Description ka overlap support signal hai (20%), experience tie-breaker (15%).
+Yeh weights design decision hain, aur easily tune kiye ja sakte hain.
+
+
+==============================================================================
+ 13. BIDDING AND HIRING  (BidViewSet in projects/views.py)
+==============================================================================
+[EN]
+Freelancer side
+  - POST /bids/ {project, proposal (>=20 chars), bid_amount (>0),
+    delivery_time_days (>=1)}. Allowed only for role=freelancer, only if the
+    project is open AND active, and only once per project (duplicate bid
+    rejected). Score is computed and stored.
+  - Edit or withdraw (DELETE) only while status = 'applied'.
+  - A freelancer can never set the status (the serializer drops it).
+  - GET /bids/ returns only their own bids.
+Client side
+  - GET /bids/?project=<id>&sort=match : proposals on their projects, best
+    match first. Each proposal includes a freelancer card (skills, experience,
+    rating, resume link) and the live match.
+  - PATCH /bids/<id>/ {status: shortlisted | hired | rejected}. A client can
+    change ONLY the status, never the proposal text/amount.
+  - Hiring runs inside transaction.atomic(): the bid becomes 'hired', the
+    project becomes 'in_progress', and all other applied/shortlisted bids are
+    auto-rejected. Only one freelancer can be hired per project; a hired bid
+    cannot be downgraded.
+  - After hiring, the freelancer's phone number becomes visible to the client.
+Admin: can list/modify everything.
+
+State machine of a Bid:  applied -> shortlisted -> hired | rejected
+State machine of a Project: open -> in_progress (on hire) -> completed (on
+mutual approval)
+
+[HG]
+Freelancer apply karta hai: proposal (kam se kam 20 chars), amount > 0,
+delivery days >= 1. Sirf open aur active project pe, aur ek project pe sirf
+ek hi baar. Score automatically calculate hoke save hota hai. Freelancer
+sirf tab edit/withdraw kar sakta hai jab status "applied" ho. Freelancer kabhi
+khud status "hired" nahi kar sakta.
+
+Client proposals match ke order me dekhta hai aur status badalta hai:
+shortlisted / hired / rejected. Client sirf status badal sakta hai, proposal ka
+text ya amount nahi.
+
+Hire karte waqt transaction.atomic() use hota hai: bid "hired", project
+"in_progress", aur baaki sab bids automatically "rejected". Matlab ya to
+sab kuch hota hai ya kuch nahi (data inconsistent nahi hota). Ek project me
+sirf ek hi freelancer hire ho sakta hai. Hire ke baad freelancer ka phone
+number client ko dikhne lagta hai.
+
+
+==============================================================================
+ 14. ESCROW-STYLE PAYMENT WORKFLOW  (projects/escrow.py)
+==============================================================================
+[EN]
+Why "escrow-style"? In real escrow a neutral party HOLDS the money. Here the
+platform holds nothing - it only keeps a verified RECORD of who paid what and
+whether the receiver confirmed it. Money moves outside, by bank/UPI.
+
+STEPS
+  1. HIRE: when a freelancer is hired, the client can see that freelancer's
+     bank details (GET /projects/<id>/escrow/). The account number is shown in
+     FULL only to the project's client; the freelancer sees their own number
+     MASKED (XXXXXX1234). Only the client and the hired freelancer can open
+     this screen (others get 403).
+  2. ADVANCE (optional): the client may pay an advance as the FIRST payment.
+     The maximum advance depends on the freelancer's average rating
+     (advance_policy):
+         no reviews yet   -> 20 %
+         rating >= 4.5    -> 50 %
+         rating >= 4.0    -> 40 %
+         rating >= 3.0    -> 25 %
+         below 3.0        -> 10 %
+     of the agreed (bid) amount. This reduces risk for both sides: new or low
+     rated freelancers get small advances.
+  3. PAY + UTR: client transfers money outside, then POST
+     /projects/<id>/payments/ {amount, utr_number, paid_on, method, note}.
+     Validations:
+        - UTR cleaned (spaces/dashes removed, upper-case) and must match
+          ^[A-Z0-9]{12,22}$ (UPI/IMPS 12 digits, NEFT 16, RTGS 22).
+        - UTR must not already be used (unless that older one was marked "not
+          received") - prevents fake reuse of one UTR on many payments.
+        - Date not in the future; amount > 0.
+        - Amount cannot exceed balance = agreed - received - pending.
+        - Project must be in_progress and freelancer must have added bank
+          details.
+     The SERVER decides the kind: 'advance' (if requested and allowed),
+     'final' if the amount clears the balance, else 'milestone'.
+  4. VERIFY: freelancer opens the payment and checks the bank statement:
+        POST /payments/<id>/verify/ {received: true}  -> status 'received'
+        or {received: false, note: "..."} -> 'not_received' (note required).
+     Only the receiving freelancer can verify; each payment can be verified
+     once. A "not received" payment frees its UTR and the balance, so the
+     client can resubmit.
+  5. CLOSE (mutual approval): POST /projects/<id>/approve-completion/.
+        Client can approve anytime while in_progress.
+        Freelancer can approve only when the FULL agreed amount is confirmed
+        received and nothing is pending.
+        When BOTH have approved -> project.status = 'completed',
+        is_active = False (inside transaction.atomic()).
+
+Money summary returned to the UI: agreed, received, pending, balance,
+fully_paid. Totals use a database SUM grouped by status.
+
+Edge cases handled: duplicate UTR (also enforced at DB level via UNIQUE
+(project, utr_number) and caught as IntegrityError), over-payment,
+payment before hire, bank details missing, non-participants.
+
+[HG]
+"Escrow-style" kyun? Asli escrow me ek neutral party paisa HOLD karti hai. Yaha
+platform paisa hold nahi karta - sirf RECORD rakhta hai ki kisne kitna diya
+aur receiver ne confirm kiya ya nahi. Paisa bank/UPI se bahar hi jaata hai.
+
+Steps:
+  1. HIRE: hire ke baad client freelancer ke bank details dekh sakta hai.
+     Account number poora sirf client ko dikhta hai; freelancer ko khud ka
+     number masked (XXXXXX1234) dikhta hai. Sirf client aur hired freelancer
+     hi yeh page khol sakte hain.
+  2. ADVANCE (optional): pehli payment advance ho sakti hai. Kitna advance
+     allowed hai woh freelancer ki rating pe depend karta hai: koi review
+     nahi = 20%, rating >= 4.5 = 50%, >= 4 = 40%, >= 3 = 25%, usse kam = 10%.
+     Naye ya low-rated freelancer ko chhota advance - risk kam.
+  3. PAY + UTR: client bahar se paisa bhejta hai, fir platform me amount, UTR,
+     date, method record karta hai. UTR 12 se 22 letters/digits ka hona
+     chahiye (UPI/IMPS 12, NEFT 16, RTGS 22). Same UTR dubara use nahi ho
+     sakta. Amount balance se zyada nahi ho sakta. Payment ka type (advance/
+     milestone/final) server decide karta hai.
+  4. VERIFY: freelancer apna bank statement dekhkar "Received" ya "Not
+     received" (note ke saath) mark karta hai. Sirf paisa lene wala freelancer
+     hi verify kar sakta hai. "Not received" hone par UTR aur balance free ho
+     jaate hain, client dobara submit kar sakta hai.
+  5. CLOSE: dono taraf se approval chahiye. Client kabhi bhi approve kar sakta
+     hai. Freelancer tabhi approve kar sakta hai jab poori agreed amount
+     "received" ho chuki ho. Dono approve karein to project "completed" ho
+     jaata hai.
+
+Safety: UNIQUE(project, utr_number) database level pe bhi enforced hai.
+
+
+==============================================================================
+ 15. MUTUAL COMPLETION AND HIRE-GATED RATINGS  (projects/ratings.py)
+==============================================================================
+[EN]
+Rules:
+  - Rating opens only when the project has a hired freelancer AND status is
+    completed.
+  - Only the two participants may rate: client rates freelancer, freelancer
+    rates client. One review per person per project. Score 1-5, optional text.
+  - BLIND / SIMULTANEOUS REVIEWS: a review stays hidden from its subject until
+    the subject has also submitted theirs, OR 14 days have passed
+    (REVEAL_AFTER). This stops retaliation ("revenge reviews") because nobody
+    can read the other review before writing their own.
+  - Average rating shown on profiles uses only REVEALED reviews
+    (rating_summary uses revealed()).
+  - The rating feeds back into the payment advance policy (section 14) and
+    into freelancer cards - a loop that rewards good behaviour.
+Implementation: revealed() uses a SQL EXISTS sub-query for the counterpart
+review OR created_at <= now - 14 days.
+
+[HG]
+Rating tabhi khulti hai jab project me hired freelancer ho aur project
+"completed" ho. Sirf dono participants rate kar sakte hain (client -> freelancer,
+freelancer -> client), ek project me ek hi review. Score 1 se 5.
+
+Blind reviews: ek review tab tak chhupa rehta hai jab tak dusre ne bhi apna
+review submit na kiya ho, ya 14 din na ho jaayein. Isse "badla lene wale"
+reviews rukte hain, kyunki koi pehle dusre ka review padh nahi sakta.
+
+Profile ki average rating sirf revealed reviews se banti hai. Aur yahi rating
+advance payment limit (section 14) ko bhi decide karti hai - achha kaam karo
+to zyada advance milega.
+
+
+==============================================================================
+ 16. ADMIN PANEL  (adminpanel/ and frontend pages/Admin)
+==============================================================================
+[EN]
+Permission: IsPlatformAdmin = authenticated and (is_superuser or role=admin).
+Non-admin -> 403, anonymous -> 401 (tested).
+
+1. Analytics  GET /admin/stats/
+   - users: total, clients, freelancers, suspended, unverified
+   - projects: total, open, in_progress, completed, hidden, active
+   - transactions: count, confirmed volume (received), pending, disputed
+   - bids: total, hired
+   - monthly: last 6 months of new signups and confirmed payment volume
+   (uses Django aggregate, Count/Sum with filter=Q(...), TruncMonth)
+2. Lists  GET /admin/<users|projects|bids|payments>/?q=&status=&role=&offset=&limit=
+   One generic ListView driven by a KINDS dictionary (queryset, search fields,
+   status filters, row formatter) - add a new list by adding a dictionary
+   entry. Pagination with offset/limit (max 100).
+3. Actions  POST /admin/<kind>/<id>/action/ {"action": ...}
+      users:    approve | suspend | activate | delete
+      projects: hide | restore | delete
+      bids:     reject | delete
+      payments: mark_received | mark_not_received   (never delete)
+   Guards (blocked_reason -> HTTP 409): admins/superusers/self cannot be
+   changed; payments can never be deleted (audit); only OPEN projects can be
+   hidden/restored; users/projects with payment records cannot be deleted
+   (suspend instead); a hired bid cannot be deleted.
+4. Reports  GET /admin/export/?report=analytics|users|transactions&fmt=xlsx|pdf
+   Excel via openpyxl (styled header, auto column width, frozen header row);
+   PDF via reportlab (landscape A4 table). SECURITY: in Excel, any text
+   starting with "=" is forced to a string so a malicious project title like
+   =HYPERLINK(...) cannot run as a formula ("CSV/Excel injection"). There is a
+   test for it.
+Frontend: AdminDashboard has Overview (charts/cards), ModerationTable (tabs for
+users/projects/bids/payments with search, filter, confirm dialogs) and
+ReportsPanel (download buttons).
+
+[HG]
+Sirf admin (superuser ya role=admin) hi in APIs ko chala sakta hai; normal user
+ko 403 aur bina login wale ko 401 milta hai.
+  1. Analytics: users, projects, payments ke counts, confirmed volume, aur
+     pichhle 6 mahine ke signups/volume ka trend.
+  2. Lists: users/projects/bids/payments ki searchable, filterable, paginated
+     list. Ek hi generic view hai jo KINDS dictionary se chalta hai - nayi list
+     jodni ho to bas dictionary me entry add karo.
+  3. Actions: user approve/suspend/activate/delete, project hide/restore,
+     bid reject, payment mark_received/mark_not_received. Guards hain: admin ya
+     khud ko change nahi kar sakte, payment kabhi delete nahi hoti (audit),
+     jis user/project ki payment history ho use delete nahi kar sakte
+     (suspend karo), hired bid delete nahi hoti.
+  4. Reports: Excel (openpyxl) aur PDF (reportlab). Excel me "=" se shuru
+     hone wala text force-string hota hai taaki =HYPERLINK(...) jaisa
+     malicious title formula ban kar na chal jaye (Excel injection se bachav).
+
+
+==============================================================================
+ 17. DJANGO ADMIN SITE  (/admin/)
+==============================================================================
+[EN]
+accounts/admin.py customises Django's built-in admin: User list with filters,
+bulk actions "Approve / Suspend / Reactivate", FreelancerProfile list,
+ClientProfile with an editable "phone_verified" checkbox (this is how admins
+verify phone numbers). Superusers created with createsuperuser get role=admin
+automatically on save so they can also use the React admin panel.
+
+[HG]
+Django ka built-in admin site customize kiya gaya hai: user approve/suspend
+bulk actions, client ka "phone_verified" checkbox (yahin se admin phone verify
+karta hai), aur freelancer profile list. Superuser ko automatically role=admin
+mil jaata hai.
+
+
+==============================================================================
+ 18. FRONTEND (REACT)
+==============================================================================
+[EN]
+Entry: main.jsx wraps <App/> in Redux <Provider>. App.jsx defines routes:
+   /, /login                    AuthPage (login + register with RoleToggle)
+   /freelancer-dashboard        FreelancerDashboard (stats, profile checklist,
+                                AI job feed, pending payment alerts)
+   /freelancer-profile          FreelancerProfile (photo with crop modal,
+                                resume uploader, experience, education, payout
+                                bank details, reviews)
+   /freelancer-projects         BrowseProjects (JobFeed with search, skill and
+                                budget filters, sort)
+   /freelancer-applications     MyApplications (status of each bid, withdraw,
+                                escrow panel, rating panel)
+   /client-dashboard            Clientdashboard (my projects, stats, post job
+                                modal, hide/delete)
+   /client-projects/:id         ClientProjectDetail (proposals sorted by match,
+                                AI matches tab, shortlist/hire/reject,
+                                freelancer profile drawer, EscrowPanel,
+                                RatingPanel)
+   /client-profile              ClientProfile (company profile, logo)
+   /admin-dashboard             AdminDashboard
+   *                            redirect to /
+All private routes are wrapped in <ProtectedRoute allowedRole="...">.
+
+State: Redux Toolkit holds auth (user, token, isAuthenticated) with thunks
+loginUser / registerUser; a projects slice exists too. Most pages fetch with
+Axios directly in useEffect and keep results in local useState (simple, no
+over-engineering).
+
+API layer: store/api.js = one Axios instance (baseURL
+http://127.0.0.1:8000/api/v1) with the token-attach and auto-refresh
+interceptors described in section 8.
+
+Reusable components: ui/Button, Card, Input, ResumeUploader (drag & drop,
+size/type check client-side, re-analyse button), PhotoCropModal, SkillInput
+(tags with suggestions from /skills/), MatchCard / ProposalCard (circular
+match %, matched/missing skill chips), EscrowPanel (money summary, record
+payment form, verify buttons, approvals), RatingPanel + Stars (blind review UI),
+ModerationTable (generic admin table).
+
+Why SPA + React? Pages change without full reload, components are reused
+(Card, Button...), and the same JSON API could later serve a mobile app.
+
+[HG]
+main.jsx me App ko Redux Provider ke andar render kiya gaya hai. App.jsx me
+saare routes hain (upar list). Har private page ProtectedRoute me wrapped hai
+jo role check karta hai.
+
+State: Redux Toolkit sirf auth (user/token) ke liye hai. Baaki pages Axios se
+data laake local useState me rakhte hain - simple approach.
+
+API layer: ek Axios instance jo har request me JWT lagata hai aur 401 pe
+auto-refresh karta hai.
+
+Key components: ResumeUploader (drag-drop, validation), SkillInput (skills ke
+tags), MatchCard/ProposalCard (match % circle + matched/missing skills),
+EscrowPanel (payment form, verify, approvals), RatingPanel (blind review UI),
+ModerationTable (admin ke liye generic table).
+
+React kyun? Page reload ke bina screen badalti hai, components reuse hote hain,
+aur wahi API baad me mobile app ko bhi serve kar sakti hai.
+
+
+==============================================================================
+ 19. COMPLETE API LIST   (all under http://127.0.0.1:8000/api/v1/)
+==============================================================================
+AUTH / ACCOUNTS
+  POST  auth/register/                       sign up (client|freelancer)
+  POST  auth/login/                          returns token, refresh, user
+  POST  auth/token/refresh/                  new access token
+  GET   auth/profile/   PATCH auth/profile/update/   freelancer profile
+  POST/PUT auth/freelancers/me/resume/       upload / re-analyse resume
+  GET/PUT auth/payout/                       bank details
+  CRUD  auth/experience/ , auth/education/
+PROJECTS / BIDS
+  GET/POST        projects/                  list (filters) / create (client)
+  GET/PATCH/DELETE projects/<id>/            detail / edit / delete (owner)
+  GET   projects/<id>/matches/               AI-ranked freelancers (owner)
+  GET   projects/<id>/rating-status/
+  GET/POST bids/   PATCH/DELETE bids/<id>/   proposals
+  GET   freelancer/job-feed/                 AI-ranked jobs
+  GET   skills/                              skill names
+  GET   freelancers/<id>/profile/            full freelancer profile (client)
+  GET/PATCH client/profile/    GET clients/<id>/profile/
+PAYMENTS / ESCROW
+  GET   projects/<id>/escrow/                full payment state
+  POST  projects/<id>/payments/              record UTR payment (client)
+  POST  payments/<id>/verify/                confirm received/not received
+  GET   payments/?status=submitted           my payments
+  POST  projects/<id>/approve-completion/    each side approves
+RATINGS
+  POST  ratings/    GET ratings/?received=true
+ADMIN (admin only)
+  GET admin/stats/ | GET admin/<kind>/ | POST admin/<kind>/<id>/action/ |
+  GET admin/export/?report=&fmt=
+
+[HG]
+Upar poori list hai. Yaad rakhne ka tareeka: auth/* = account se related,
+projects/ aur bids/ = kaam aur proposals, projects/<id>/escrow, payments/* =
+paisa, ratings/ = review, admin/* = sirf admin.
+
+
+==============================================================================
+ 20. SECURITY AND DATA-INTEGRITY DECISIONS
+==============================================================================
+[EN]
+  - Passwords hashed (PBKDF2) - never stored in plain text.
+  - JWT bearer tokens; short-lived access token + refresh token.
+  - Role checks and OWNERSHIP checks in every view (client edits only own
+    projects; freelancer sees only own bids; escrow only for the two
+    participants; admin APIs only for admins).
+  - Server decides sensitive fields (status, owner, payment kind, hire effects)
+    - never trusted from the client.
+  - Validation at serializer level (lengths, ranges, UTR regex, IFSC regex
+    [A-Z]{4}0[A-Z0-9]{6}, account number 9-18 digits, phone characters, dates).
+  - File upload checks: extension + size + magic bytes.
+  - Bank account number masked for the freelancer's own view; write_only in
+    the payout serializer (never returned in raw form by that endpoint).
+  - transaction.atomic() on multi-step updates (hire, completion).
+  - DB constraint UNIQUE(project, utr_number); payments never deleted.
+  - Excel injection prevention in exports.
+  - Blind reviews against retaliation.
+  - Contact privacy: client's contact hidden publicly; freelancer's phone shown
+    only after hire.
+  - Suspended accounts cannot log in (is_active False).
+(See Part C for security items that are still development-only.)
+
+[HG]
+Password hash hota hai. JWT tokens. Har view me role aur ownership check.
+Sensitive fields (status, owner, payment kind) server decide karta hai. Input
+validation har serializer me (UTR regex, IFSC regex, account number 9-18 digits
+etc.). File upload me extension + size + magic bytes. Bank account number masked.
+Multi-step kaam transaction.atomic() me. Database level UNIQUE constraint.
+Excel injection se bachav. Blind reviews. Contact privacy. Suspended user login
+nahi kar sakta. Jo cheezein abhi sirf development ke liye hain woh Part C me
+honestly likhi hain.
+
+
+==============================================================================
+ 21. END-TO-END WALKTHROUGH (one project from start to finish)
+==============================================================================
+[EN]
+ 1. Riya registers as CLIENT (Acme Corp); Arjun registers as FREELANCER.
+ 2. Arjun uploads resume.pdf -> parser finds Python, Django, React, REST API and
+    "3 years of experience" -> level "Mid level". Profile completeness rises.
+ 3. Riya posts "Build an e-commerce site", budget Rs 40,000, skills React,
+    Django, REST API, Docker.
+ 4. Arjun's job feed shows it with a 64% match (matched: React, Django, REST
+    API; missing: Docker). He applies: proposal, Rs 35,000, 20 days. The score
+    0.64 is stored on his Bid.
+ 5. Riya opens the project: proposals sorted by match. She views Arjun's
+    profile drawer (skills, experience, rating), shortlists, then HIRES him.
+    Atomically: bid=hired, project=in_progress, other bids rejected. Arjun's
+    phone is now visible to Riya.
+ 6. Arjun adds bank details (account no., IFSC). Riya sees them in the Escrow
+    panel. Arjun is new (no reviews) so the max advance is 20% of Rs 35,000 =
+    Rs 7,000.
+ 7. Riya pays Rs 7,000 by UPI, enters UTR, date -> kind 'advance', status
+    'submitted'. Arjun gets a pending-payment alert on his dashboard, checks
+    his bank, clicks "Received" -> status 'received'.
+ 8. Work done. Riya pays the remaining Rs 28,000 -> kind 'final' (it clears the
+    balance). Arjun confirms. Now money.fully_paid = true.
+ 9. Riya clicks Approve; Arjun clicks Approve -> project 'completed',
+    is_active False.
+10. Both rate each other 1-5. Reviews stay hidden until both have submitted (or
+    14 days). Ratings now show on profiles and Arjun's average rating will
+    raise his future advance limit.
+11. Admin sees the new payment volume and users on the dashboard and can
+    download the Transaction History PDF/Excel.
+
+[HG]
+Upar ka example step-by-step hai: Riya (client) project post karti hai, Arjun
+(freelancer) resume upload karta hai, system 64% match dikhata hai, Arjun apply
+karta hai, Riya hire karti hai, Arjun bank details deta hai, Riya 20% advance
+(Rs 7,000) UPI se bhejti hai aur UTR record karti hai, Arjun "Received"
+confirm karta hai, baaki Rs 28,000 final payment hoti hai, dono approve karte
+hain, project complete, dono blind review dete hain, aur admin sab kuch
+dashboard aur report me dekhta hai. Viva me yeh flow bolke dikhana sabse
+effective hota hai.
+
+
+==============================================================================
+ 22. TESTING
+==============================================================================
+[EN]
+  - backend/adminpanel/tests.py (Django TestCase + DRF APIClient): permissions
+    (403/401), stats numbers, lists + filters, user actions and blocked
+    actions (409), content actions, deletion rules, PDF/XLSX exports (checks the
+    %PDF header, opens the workbook, checks the formula-injection guard), and
+    Django admin pages + bulk suspend action.
+  - accounts/tests.py and projects/tests.py are empty placeholders.
+  - Manual testing with the screenshots in MatchWork-Screenshots/ (demo
+    dataset, 52 screenshots across Admin, Client and Freelancer).
+Run:  python manage.py test adminpanel
+
+[HG]
+Automated tests sirf adminpanel ke liye hain (permissions, stats, lists,
+actions, exports, injection guard). accounts aur projects ke tests khaali hain.
+Baaki testing manual hui hai aur uske screenshots MatchWork-Screenshots folder
+me hain. Honest rehna - viva me bolo ki "core matching/escrow ke automated tests
+future work hain".
+
+
+==============================================================================
+ 23. HOW TO RUN THE PROJECT
+==============================================================================
+Backend (Windows PowerShell):
+    cd backend
+    python -m venv venv
+    venv\Scripts\activate
+    pip install -r requirements.txt
+    python manage.py migrate
+    python manage.py createsuperuser        (this becomes the Admin)
+    python manage.py runserver              -> http://127.0.0.1:8000
+Optional backend/.env to use PostgreSQL/Supabase:
+    MATCHWORK_DB=postgres
+    DB_NAME=... DB_USER=... DB_PASSWORD=... DB_HOST=... DB_PORT=5432
+Frontend:
+    cd frontend
+    npm install
+    npm run dev                             -> http://localhost:5173
+Login with the credentials you registered; admin logs in with the superuser
+email + password and lands on /admin-dashboard.
+
+[HG]
+Backend: venv banao, requirements install, migrate, createsuperuser, runserver
+(8000). Frontend: npm install, npm run dev (5173). Admin ke liye superuser ka
+email/password se login karo. Agar PostgreSQL chahiye to backend/.env me
+MATCHWORK_DB=postgres aur DB details daalo; nahi to default SQLite chalega.
+
+
+##############################################################################
+# PART B - EXAMINER QUESTIONS AND ANSWERS
+##############################################################################
+(Format: Q = question, A(EN) = answer in English, A(HG) = answer in Hinglish)
+
+------------------------------------------------------------------ BASIC ----
+Q1. What is your project and what problem does it solve?
+A(EN): MatchWork-AI is a freelance marketplace that uses resume parsing and a
+  scoring engine to match freelancers with projects. It solves information
+  overload (unsorted jobs/proposals), manual skill entry, payment disputes
+  (UTR-based confirmation trail), biased reviews (blind reviews) and gives
+  admins monitoring and reports.
+A(HG): MatchWork-AI ek freelance marketplace hai jo resume parsing aur scoring
+  engine se freelancer aur project ko match karta hai. Yeh unsorted jobs, manual
+  skill entry, payment disputes (UTR trail), biased reviews (blind reviews) ki
+  problem solve karta hai aur admin ko monitoring aur reports deta hai.
+
+Q2. Who are the users?
+A(EN): Client, Freelancer and Admin, stored in User.role. Only client and
+  freelancer can self-register; the admin is created with createsuperuser.
+A(HG): Client, Freelancer aur Admin. Sirf client/freelancer register kar sakte
+  hain; admin createsuperuser se banta hai.
+
+Q3. Why did you choose Django and React?
+A(EN): Django gives ORM, authentication, migrations and an admin site out of
+  the box, so we focus on business logic; DRF makes a clean REST API. React
+  gives a fast single-page UI with reusable components. Separating them lets
+  the same API serve a mobile app later.
+A(HG): Django me ORM, auth, migrations aur admin site ready milti hai, to hum
+  business logic pe focus kar sake; DRF se clean REST API bani. React se fast
+  SPA aur reusable components mile. Dono alag hone se wahi API baad me mobile
+  app ke liye bhi use ho sakti hai.
+
+Q4. What is REST API? Why JSON?
+A(EN): An architectural style where resources have URLs and HTTP verbs act on
+  them: GET read, POST create, PATCH update, DELETE remove. Stateless. JSON is
+  lightweight and natively understood by JavaScript.
+A(HG): REST me har resource ka URL hota hai aur HTTP verbs (GET, POST, PATCH,
+  DELETE) uspe kaam karte hain. Stateless hota hai. JSON halka hai aur
+  JavaScript use seedha samajhta hai.
+
+Q5. Explain the architecture of your system.
+A(EN): Three-tier: React frontend -> Django REST API (views, serializers,
+  permissions, business modules like matching.py/escrow.py) -> database
+  (SQLite/PostgreSQL) plus a media folder for files. Communication is JSON over
+  HTTP with a JWT in the Authorization header.
+A(HG): Teen layers: React frontend -> Django REST API -> database (+ media
+  folder). Baat-cheet JSON over HTTP me hoti hai aur JWT Authorization header
+  me jaata hai.
+
+------------------------------------------------------- AUTHENTICATION ------
+Q6. How does login work? What is JWT?
+A(EN): The user posts email/username + password; Django authenticate() checks
+  the hashed password. If valid, SimpleJWT returns an access token (1 day) and
+  a refresh token (7 days). A JWT is a signed token (header.payload.signature)
+  holding the user id and expiry; the server verifies the signature, so no
+  server-side session is needed. The frontend sends it as "Bearer <token>".
+A(HG): User email/username + password bhejta hai; Django authenticate() hashed
+  password check karta hai. Sahi ho to access token (1 din) aur refresh token
+  (7 din) milta hai. JWT ek signed token hai (header.payload.signature) jisme
+  user id aur expiry hoti hai; server signature verify karta hai isliye session
+  store karne ki zaroorat nahi.
+
+Q7. What happens when the access token expires?
+A(EN): The Axios response interceptor receives 401, calls /auth/token/refresh/
+  with the refresh token once, saves the new access token and retries the
+  original request. Concurrent failures share a single refresh promise. If the
+  refresh fails the session is cleared and the user is sent to /login.
+A(HG): Axios interceptor 401 pakadta hai, refresh token se naya access token
+  leta hai aur original request dobara bhejta hai. Ek hi refresh sabke liye
+  share hota hai. Refresh fail ho to logout karke /login pe bhej deta hai.
+
+Q8. How are passwords stored?
+A(EN): Django hashes them with PBKDF2 and a salt (create_user / set_password).
+  Plain text is never stored; the hash cannot be reversed.
+A(HG): Django PBKDF2 + salt se hash karke save karta hai; plain password kabhi
+  save nahi hota aur hash se wapas password nahi nikal sakte.
+
+Q9. How do you stop a freelancer from accessing client pages?
+A(EN): Two layers. UI: ProtectedRoute redirects based on the stored role. Real
+  protection: backend views check request.user.role and ownership, returning
+  403 if violated. Even if someone edits localStorage, the API still refuses.
+A(HG): Do layers: UI me ProtectedRoute role dekhke redirect karta hai. Asli
+  protection backend me hai - har view role aur ownership check karke 403 deta
+  hai. Koi localStorage badal bhi de to API mana kar degi.
+
+------------------------------------------------------------ AI / NLP ------
+Q10. Where exactly is the "AI" in your project? Is it machine learning?
+A(EN): It is rule-based NLP plus information-retrieval techniques, not a
+  trained ML model. Resume text is extracted, skills are recognised through a
+  curated dictionary with aliases and word-boundary regex, experience through
+  regex, and matching uses skill coverage plus bag-of-words cosine similarity
+  plus an experience factor. It is deterministic and explainable (we return
+  matched and missing skills). Advantage: no training data needed, fast, and
+  transparent. Limitation: it cannot understand skills outside its dictionary
+  or deep semantics. (A TF-IDF/spaCy variant is prototyped in matching/tasks.py
+  but not wired into the live app.)
+A(HG): Yeh rule-based NLP + information retrieval hai, trained ML model nahi.
+  Resume se text nikalte hain, skills dictionary + aliases + regex se pehchante
+  hain, experience regex se, aur match score = skill coverage + cosine
+  similarity + experience. Yeh deterministic aur explainable hai (matched aur
+  missing skills dikhate hain). Fayda: training data nahi chahiye, fast aur
+  transparent. Kami: dictionary ke bahar ki skills ya gehra meaning nahi
+  samajhta. (spaCy/TF-IDF ka prototype matching/tasks.py me hai par live app me
+  use nahi hota.)
+
+Q11. Explain cosine similarity with an example.
+A(EN): Each text becomes a vector of word counts. cos = (A.B)/(|A||B|). If
+  resume = {python:2, django:1} and job = {python:1, django:1, docker:1}:
+  A.B = 2*1 + 1*1 = 3; |A| = sqrt(5) = 2.236; |B| = sqrt(3) = 1.732;
+  cos = 3 / (2.236*1.732) = 0.775. It measures the angle between vectors, so
+  document length matters less than shared vocabulary.
+A(HG): Har text ek vector ban jaata hai (word counts). cos = (A.B)/(|A||B|).
+  Resume = {python:2, django:1}, job = {python:1, django:1, docker:1} to
+  A.B = 3, |A| = 2.236, |B| = 1.732, cos = 0.775. Yeh vectors ke beech ka
+  angle naapta hai, isliye document ki length se zyada common words matter
+  karte hain.
+
+Q12. Why these weights 65/20/15?
+A(EN): Skills are the strongest, most objective signal of fit, so they get the
+  largest weight. Free-text overlap is noisier, so 20%. Experience is a
+  tie-breaker capped at 5 years, so 15%. They are design choices kept in one
+  function (combine) and can be tuned by testing against real hiring outcomes.
+A(HG): Skills sabse objective signal hai isliye 65%. Text overlap thoda noisy
+  hai isliye 20%. Experience tie-breaker hai (5 saal pe cap) isliye 15%. Yeh
+  design choice hai aur combine() function me ek jagah hai, real hiring data se
+  tune kiya ja sakta hai.
+
+Q13. What if the project lists no skills?
+A(EN): The system also detects skills in the title/description using the same
+  catalogue. If still none, the formula switches to 80% text similarity + 20%
+  experience, so a score is still produced.
+A(HG): Pehle title/description se skills detect karta hai. Phir bhi na mile to
+  formula 80% text similarity + 20% experience par chala jaata hai.
+
+Q14. What if the freelancer has not uploaded a resume?
+A(EN): FreelancerMatcher.has_data is false; match_score is None (shown as "not
+  available"), the feed falls back to newest-first sorting, and the profile
+  checklist nudges them to upload one. The client-side matches list excludes
+  profiles with no resume text and no skills.
+A(HG): match_score None aata hai, feed newest-first sort ho jaata hai aur
+  dashboard checklist resume upload karne ko bolti hai. Client ke matches list
+  me aise profiles aate hi nahi.
+
+Q15. How do you extract skills so that "java" is not found in "javascript"?
+A(EN): Each alias is compiled into a regex with look-around boundaries:
+  (?<![a-z0-9+#.]) alias (?![a-z0-9+#]). So "java" in "javascript" is rejected
+  because the next character is a letter, while "c++", "c#" and "node.js" are
+  matched correctly because + # . are treated as part of a word.
+A(HG): Har alias ke aage-peeche look-around regex lagta hai, to "javascript" ke
+  andar "java" match nahi hota, aur "c++", "c#", "node.js" sahi match hote hain.
+
+Q16. How do you read a PDF and a DOCX?
+A(EN): PDF: pypdf page.extract_text(), with fallbacks (PyPDF2, pdfplumber,
+  pdfminer). Scanned image PDFs have no text and give a helpful error. DOCX is
+  a ZIP archive; we open word/document.xml and join all text nodes (w:t) per
+  paragraph (w:p).
+A(HG): PDF me pypdf se text, nahi mila to fallback libraries. Scanned (image)
+  PDF me text nahi hota to clear error message milta hai. DOCX ek ZIP hai; usme
+  word/document.xml kholke paragraphs ke text nodes jod dete hain.
+
+Q17. How is the experience in years obtained?
+A(EN): Two sources; the larger wins. (1) regex on resume text like "3+ years of
+  experience". (2) work_experience_years(): sorts the freelancer's Experience
+  entries by start date and merges overlapping intervals so overlapping jobs
+  are not double-counted, then divides total days by 365.25.
+A(HG): Do sources, jo bada ho woh liya jaata hai: (1) resume text me "3+ years
+  of experience" regex se, (2) Experience entries se - overlapping jobs merge
+  karke (double count nahi hota), total days / 365.25.
+
+Q18. How can the matching be improved?
+A(EN): Use embeddings (sentence-transformers) for semantic similarity, a larger
+  skill ontology/knowledge graph (SkillTaxonomy is a first step), TF-IDF
+  weighting so rare skills count more, learn weights from hire/rating outcomes
+  (supervised learning), and run parsing in the background with Celery.
+A(HG): Embeddings (sentence-transformers) se semantic match, bada skill
+  ontology, TF-IDF weighting, hiring/rating data se weights learn karna, aur
+  Celery se background parsing.
+
+-------------------------------------------------------- DATABASE / ORM -----
+Q19. Why is User extended with AbstractUser? Why email as USERNAME_FIELD?
+A(EN): AbstractUser keeps all of Django's auth features (permissions, admin,
+  password hashing) while allowing extra fields like role and is_verified.
+  Email is unique and more natural for login; username is still kept in
+  REQUIRED_FIELDS. LoginView also accepts username.
+A(HG): AbstractUser se Django ke saare auth features milte hain aur role,
+  is_verified jaise extra fields jod sakte hain. Email unique hai aur login ke
+  liye natural hai.
+
+Q20. Why is a separate profile table used for Freelancer and Client?
+A(EN): They have very different data (resume, rate vs company, logo). One-to-
+  one profiles keep User small and avoid many empty columns (normalisation).
+A(HG): Dono ka data bahut alag hai (resume/rate vs company/logo). One-to-one
+  profile se User table chhoti rehti hai aur khaali columns nahi bante.
+
+Q21. Why JSONField for skills? Is it normalised?
+A(EN): Skills are a small variable list used mainly for matching, not for
+  relational queries, so JSON is simple and flexible. The trade-off is weaker
+  querying/indexing; a many-to-many Skill table would be the normalised option
+  and is a possible improvement (SkillTaxonomy is the start of it).
+A(HG): Skills ki chhoti variable list hai jo mostly matching me use hoti hai, to
+  JSON simple hai. Nuksan: query/index kamzor. Normalised option many-to-many
+  Skill table hota - future improvement.
+
+Q22. What is the N+1 query problem and how did you avoid it?
+A(EN): Looping over N rows and firing one extra query each. We use
+  select_related / prefetch_related for foreign keys and annotate(Count, Max)
+  so bid counts and best match come in the same SQL statement
+  (with_bid_stats in projects/views.py).
+A(HG): N rows ke liye N extra queries chalna. Humne select_related /
+  prefetch_related aur annotate(Count, Max) use kiya taaki counts ek hi SQL me
+  aa jaayein.
+
+Q23. What are migrations?
+A(EN): Version-controlled changes to the database schema generated from model
+  changes (makemigrations) and applied with migrate. Our history: accounts
+  0001-0002 and projects 0001-0003, plus later model changes.
+A(HG): Models me badlav ko database schema me apply karne ka versioned tareeka:
+  makemigrations banata hai, migrate apply karta hai.
+
+Q24. How can you switch from SQLite to PostgreSQL?
+A(EN): Set MATCHWORK_DB=postgres and DB_* values in backend/.env; settings.py
+  then uses the PostgreSQL engine with connection reuse (CONN_MAX_AGE) and
+  health checks. No code changes needed - the ORM abstracts the database. This
+  is also why clean_text removes NUL characters (PostgreSQL rejects them).
+A(HG): backend/.env me MATCHWORK_DB=postgres aur DB details do. Code nahi
+  badalna padta kyunki ORM database abstract karta hai. Isi liye clean_text NUL
+  characters hatata hai (PostgreSQL unhe accept nahi karta).
+
+------------------------------------------------------------- PAYMENTS -----
+Q25. Is your payment system real? Do you handle money?
+A(EN): No. It is escrow-STYLE: no payment gateway and the platform never holds
+  money. The client transfers by bank/UPI; the platform records the UTR and the
+  freelancer's confirmation. The value is a shared, tamper-resistant record and
+  workflow rules (advance limits, balance checks, mutual closure). A real
+  gateway (Razorpay/Stripe + true escrow) is future work.
+A(HG): Nahi. Yeh escrow-STYLE hai: payment gateway nahi hai aur platform paisa
+  hold nahi karta. Client bank/UPI se bhejta hai; platform UTR aur freelancer ki
+  confirmation record karta hai. Real gateway (Razorpay/Stripe) future work hai.
+
+Q26. What is a UTR number?
+A(EN): Unique Transaction Reference - the identifier a bank/UPI system gives
+  each transfer: 12 digits for UPI/IMPS, 16 alphanumeric for NEFT, 22 for RTGS.
+  We accept 12-22 uppercase letters/digits after cleaning spaces and dashes.
+A(HG): Unique Transaction Reference - har bank/UPI transfer ka unique ID: UPI/
+  IMPS me 12 digits, NEFT me 16, RTGS me 22. Hum 12-22 letters/digits accept
+  karte hain.
+
+Q27. Can a client fake a payment by typing a random UTR?
+A(EN): The platform cannot verify with the bank, so a fake UTR can be typed -
+  that is exactly why the freelancer must confirm against their own bank
+  statement. Until the freelancer marks Received, the amount stays 'pending' and
+  the freelancer cannot approve completion. Duplicates are blocked by regex,
+  app check and a DB unique constraint. Bank-API verification (e.g. account
+  aggregator/payment gateway webhooks) would be the next step.
+A(HG): Platform bank se verify nahi kar sakta, isliye random UTR type ho sakta
+  hai - isi liye freelancer ko apne bank statement se confirm karna padta hai.
+  Jab tak woh "Received" na kare, amount 'pending' rehta hai aur freelancer
+  completion approve nahi kar sakta. Duplicate UTR regex, app check aur DB
+  constraint se rokta hai.
+
+Q28. Why is the advance limited by rating?
+A(EN): Risk management. A new freelancer with no history gets at most 20% so
+  the client's exposure is small; a freelancer averaging >= 4.5 can get up to
+  50%. This incentivises good reviews and protects clients.
+A(HG): Risk management. Naye freelancer ko max 20% advance milta hai taaki
+  client ka risk kam ho; 4.5+ rating wale ko 50% tak. Isse achhe reviews ka
+  incentive milta hai.
+
+Q29. How do you make sure the client can never overpay?
+A(EN): balance = agreed - received - pending (never below 0). In
+  RecordPaymentView, if amount > balance the request is rejected with 400. The
+  agreed amount is the hired bid's amount.
+A(HG): balance = agreed - received - pending. Amount balance se zyada ho to 400
+  error. Agreed amount hired bid ka amount hota hai.
+
+Q30. Who can see the freelancer's bank account number?
+A(EN): Only the client of that project, only after hiring. The freelancer sees
+  their own number masked (XXXXXXX1234). The payout serializer marks the
+  number write-only, so the payout endpoint never echoes it back raw. Other
+  users get 403 on the escrow endpoint.
+A(HG): Sirf us project ka client, hire ke baad. Freelancer ko apna number
+  masked dikhta hai. Dusre users ko escrow endpoint pe 403 milta hai.
+
+Q31. What happens if the freelancer says "Not received"?
+A(EN): Status becomes not_received with a mandatory note. The amount leaves the
+  pending/received totals and the UTR is allowed to be resubmitted, so the
+  client can correct it. Admin sees it in the "disputed" count and can review it.
+A(HG): Status "not_received" ho jaata hai (note zaroori). Amount balance me wapas
+  aa jaata hai aur UTR dobara submit ho sakti hai. Admin ko yeh "disputed" count
+  me dikhta hai.
+
+Q32. When does a project become completed?
+A(EN): Only when both approvals exist. Client may approve anytime during
+  in_progress; freelancer only when the entire agreed amount is received and
+  nothing is pending. Both timestamps set -> status=completed, is_active=False,
+  saved in a transaction.
+A(HG): Jab dono approve kar dein. Client kabhi bhi; freelancer tabhi jab poori
+  amount received ho. Dono timestamps set hote hi project completed aur inactive
+  ho jaata hai.
+
+---------------------------------------------------------- RATINGS ---------
+Q33. What are blind reviews and why use them?
+A(EN): A review is hidden from the reviewed person until they have also
+  submitted theirs or 14 days passed. It prevents retaliation and tit-for-tat
+  inflation, making ratings more honest (same idea used by Airbnb).
+A(HG): Review tab tak chhupa rehta hai jab tak dusra bhi apna review na de ya 14
+  din na ho jaayein. Isse badla lene wale reviews rukte hain aur ratings zyada
+  honest hoti hain (Airbnb jaisa idea).
+
+Q34. Can anyone rate anyone?
+A(EN): No. Only the client and the hired freelancer of a COMPLETED project, one
+  review each, score 1-5. Enforced in rating_partner() and perform_create().
+A(HG): Nahi. Sirf completed project ke client aur hired freelancer, ek-ek
+  review, 1-5 score.
+
+------------------------------------------------------ SECURITY -----------
+Q35. How do you prevent SQL injection?
+A(EN): We use Django ORM and parameterised queries; no raw SQL string
+  concatenation with user input.
+A(HG): Django ORM parameterised queries use karta hai; user input se raw SQL
+  nahi banta.
+
+Q36. What is CORS and why is it configured?
+A(EN): Browsers block a page from origin :5173 calling an API on :8000 unless
+  the server allows it. django-cors-headers adds the right headers.
+A(HG): Browser alag origin (5173 se 8000) ki API call block karta hai jab tak
+  server allow na kare. django-cors-headers woh headers lagata hai.
+
+Q37. How do you validate uploaded files?
+A(EN): Extension whitelist (pdf, docx / jpg, png, webp), 2 MB limit, and for
+  resumes a magic-bytes check ("%PDF-" or ZIP "PK"). Old files are deleted when
+  replaced.
+A(HG): Extension whitelist, 2 MB limit aur resume ke liye magic-bytes check.
+  Replace hone par purani file delete ho jaati hai.
+
+Q38. What is Excel/CSV injection and how did you stop it?
+A(EN): If a cell starts with "=" Excel may execute it as a formula (e.g.
+  =HYPERLINK to a malicious site). Users can enter such text as a project title.
+  In exports.py text that starts with "=" is set to a string data type, and a
+  unit test verifies it.
+A(HG): Agar cell "=" se shuru ho to Excel use formula ki tarah chala sakta hai.
+  Project title me koi aisa text daal sakta hai. exports.py aise text ko string
+  type bana deta hai aur uska test bhi hai.
+
+Q39. Is there protection against a user editing another user's data?
+A(EN): Yes - ownership checks: _check_owner for projects, queryset filtering in
+  BidViewSet (freelancer sees own bids, client sees bids on own projects), per-
+  profile queries in profile views (get_or_create for request.user), and
+  participant_role checks in escrow.
+A(HG): Haan - ownership checks: projects ke liye _check_owner, bids ka queryset
+  filtered, profile views sirf request.user ka profile uthate hain, escrow me
+  participant check.
+
+------------------------------------------------------ ADMIN --------------
+Q40. What can the admin do and what is blocked?
+A(EN): View analytics, search/filter users, projects, bids, payments; approve,
+  suspend, activate users; hide/restore open projects; reject bids; mark
+  payments received/not received; delete safe records; export reports. Blocked
+  (HTTP 409): modifying admins or oneself, deleting payments, deleting
+  users/projects that have payment records, deleting a hired bid, hiding
+  non-open projects.
+A(HG): Analytics, users/projects/bids/payments ki list, user approve/suspend,
+  project hide/restore, bid reject, payment status override, reports. Blocked
+  (409): admin ya khud ko change karna, payment delete, payment history wale
+  user/project delete, hired bid delete.
+
+Q41. How are the monthly analytics computed?
+A(EN): _last_months gives the first day of each of the last 6 months;
+  TruncMonth groups date_joined and payment submitted_at by month, then Count
+  (signups) and Sum (confirmed amount) are mapped onto the month list so empty
+  months show 0.
+A(HG): Pichhle 6 mahino ki list banti hai; TruncMonth se signups aur payments
+  mahine ke hisaab se group hote hain; Count/Sum nikalke khaali mahino ko 0
+  dikhaya jaata hai.
+
+Q42. Why one generic ListView with a KINDS dict?
+A(EN): DRY principle. Four lists (users, projects, bids, payments) share search,
+  status filters and pagination; only the queryset, searchable fields and row
+  shape differ, so they are configuration instead of four copies of code.
+A(HG): DRY principle. Chaaron lists me search/filter/pagination same hai; sirf
+  queryset aur row format alag hai, isliye configuration dictionary use ki.
+
+------------------------------------------------------- FRONTEND ----------
+Q43. How does React talk to Django?
+A(EN): Through the shared Axios instance (store/api.js) with baseURL
+  http://127.0.0.1:8000/api/v1 and JWT interceptors. Components call
+  api.get/post/patch/delete inside useEffect or event handlers.
+A(HG): Ek shared Axios instance (store/api.js) se jo JWT interceptors ke saath
+  hai. Components useEffect ya event handlers me api.get/post/patch/delete
+  call karte hain.
+
+Q44. Why Redux if pages use useState?
+A(EN): Redux Toolkit holds global, cross-page data - the logged-in user, token
+  and auth status. Page-specific data is local, so we avoid over-engineering.
+A(HG): Redux me global data (logged-in user, token) hai. Page-specific data local
+  useState me hai, taaki unnecessary complexity na ho.
+
+Q45. How does the job feed filter without reloading?
+A(EN): JobFeed sends query params (search, skills, budget, sort,
+  hide_applied) to /freelancer/job-feed/ and cancels outdated requests with an
+  AbortController signal, so a slow old response cannot overwrite a newer one.
+A(HG): JobFeed filters ko query params me bhejta hai aur purani request ko
+  AbortController se cancel karta hai taaki dheema purana response naye ko
+  overwrite na kare.
+
+Q46. What is ProtectedRoute?
+A(EN): A wrapper component that redirects to "/" if there is no token, and
+  redirects to the user's own dashboard if the role does not match allowedRole.
+A(HG): Ek wrapper component jo token na ho to "/" pe, aur role mismatch ho to
+  user ke apne dashboard pe bhej deta hai.
+
+---------------------------------------------------- DEVELOPMENT / TEAM ----
+Q47. What difficulties did you face and how did you solve them?
+A(EN): Examples visible in the code: (1) PDF libraries missing or giving no text
+  -> multiple fallback readers and clear error messages; (2) PostgreSQL
+  rejecting NUL characters in resume text -> clean_text; (3) skill names like
+  c++/.net breaking word boundaries -> custom regex; (4) stale match scores
+  when resumes change -> live_match recomputation; (5) race of parallel token
+  refreshes -> single refreshPromise; (6) N+1 queries -> annotate/select_related.
+A(HG): (1) PDF libraries missing -> fallback readers; (2) PostgreSQL NUL problem
+  -> clean_text; (3) c++/.net boundary problem -> custom regex; (4) resume badalne
+  par purana score -> live_match; (5) parallel token refresh -> single
+  refreshPromise; (6) N+1 -> annotate/select_related.
+
+Q48. What testing did you do?
+A(EN): Automated Django/DRF tests for the admin panel (permissions, stats,
+  filters, actions, exports, injection guard); manual end-to-end testing with a
+  demo dataset and screenshots for all three roles. Matching, escrow and ratings
+  automated tests are planned.
+A(HG): Adminpanel ke automated tests (permissions, stats, filters, actions,
+  exports, injection guard) aur teeno roles ka manual testing screenshots ke
+  saath. Matching/escrow/ratings ke automated tests planned hain.
+
+Q49. What is the difference between authentication and authorization here?
+A(EN): Authentication = proving who you are (login -> JWT). Authorization =
+  what you may do (role and ownership checks such as IsPlatformAdmin,
+  _check_owner, participant_role).
+A(HG): Authentication = tum kaun ho (login/JWT). Authorization = tum kya kar
+  sakte ho (role aur ownership checks).
+
+Q50. What is the difference between a serializer and a model?
+A(EN): A model describes a database table. A serializer converts model objects
+  to JSON and back, and validates incoming data (e.g. title >= 5 chars).
+A(HG): Model database table describe karta hai. Serializer model objects ko JSON
+  me aur JSON ko wapas convert karta hai aur input validate karta hai.
+
+
+##############################################################################
+# PART C - LIMITATIONS, IMPROVEMENTS AND "WHAT IF" QUESTIONS
+##############################################################################
+HONEST LIMITATIONS (read these carefully - examiners probe them)
+[EN]
+ 1. The "AI" is rule-based (dictionary + regex + cosine similarity), not a
+    learned model; unknown skills and synonyms outside the catalogue are missed.
+ 2. matching/tasks.py (Celery + spaCy + TF-IDF) exists but is NOT part of
+    INSTALLED_APPS and not called anywhere; it is an experiment/future path.
+    (It would also fail to import without spaCy/Celery installed.)
+ 3. No real payment gateway; a typed UTR cannot be verified with the bank.
+ 4. Settings are development-grade: DEBUG=True, hard-coded SECRET_KEY,
+    ALLOWED_HOSTS empty, CORS_ALLOW_ALL_ORIGINS=True. Must be changed (env
+    variables, specific origins, HTTPS) before deployment.
+ 5. Bank account number and IFSC are stored as plain text (a code comment says
+    "encrypted in future"). Should use field-level encryption.
+ 6. No email/OTP verification: is_verified is set manually by an admin.
+ 7. JWT lives in localStorage (readable by XSS); httpOnly cookies are safer.
+    ProtectedRoute trusts localStorage "role" (UI-only; backend still enforces).
+ 8. LoginView contains debug print() statements; frontend slice calls a
+    /auth/me/ endpoint that does not exist (fetchCurrentUser is not used by the
+    login flow).
+ 9. PayoutDetail.is_unlocked_for_project field exists but is not used - the
+    bank-details visibility rule is implemented in escrow.py instead.
+10. Automated tests exist only for adminpanel; accounts/projects tests are empty.
+11. Resume parsing is synchronous; very large/many uploads would block a request
+    (Celery would fix this). Scanned-image PDFs are not supported (no OCR).
+12. No in-app chat/notifications/e-mail; no file delivery/milestone tracking;
+    single hire per project; no dispute resolution workflow beyond admin
+    override.
+13. Repository contains committed venv folders, __pycache__ and db.sqlite3 -
+    should be in .gitignore. setup notes mention Django 4.2 but the running
+    version is 5.2 (see requirements.txt).
+
+[HG]
+ 1. "AI" rule-based hai (dictionary + regex + cosine), learned model nahi.
+ 2. matching/tasks.py (Celery+spaCy) live app me use nahi hota.
+ 3. Real payment gateway nahi hai; UTR bank se verify nahi hota.
+ 4. Settings abhi development wali hain (DEBUG=True, hard-coded SECRET_KEY, CORS
+    sabke liye khula). Deploy se pehle badalna zaroori.
+ 5. Bank account plain text me hai (future me encryption).
+ 6. Email/OTP verification nahi hai; admin manually verify karta hai.
+ 7. JWT localStorage me hai (XSS risk); httpOnly cookie behtar.
+ 8. LoginView me debug print() hain; frontend me /auth/me/ endpoint call hota
+    hai jo backend me defined nahi hai (login flow me use nahi hota).
+ 9. PayoutDetail.is_unlocked_for_project field use nahi hua.
+10. Automated tests sirf adminpanel ke.
+11. Resume parsing synchronous; scanned PDF (OCR) support nahi.
+12. Chat/notifications/milestones/dispute workflow nahi.
+13. Repo me venv, __pycache__, db.sqlite3 commit hain; Django version notes me
+    4.2 likha hai par chal 5.2 raha hai.
+
+FUTURE IMPROVEMENTS
+[EN] Semantic embeddings; Celery background jobs; Razorpay/Stripe with real
+  escrow; OTP/email verification; encrypted bank data; httpOnly cookie auth +
+  rate limiting; WebSocket chat and notifications; milestone tracking; dispute
+  centre; skill ontology; Docker + CI/CD + PostgreSQL deployment; more tests.
+[HG] Semantic embeddings; Celery; Razorpay/Stripe ke saath real escrow; OTP/email
+  verification; bank data encryption; httpOnly cookies + rate limiting; chat aur
+  notifications (WebSocket); milestones; dispute centre; skill ontology; Docker +
+  CI/CD; zyada tests.
+
+"WHAT-IF" / POSSIBILITY QUESTIONS (with answers)
+------------------------------------------------------------------------
+W1. What if two clients try to hire different freelancers at the same moment?
+A(EN): Hiring checks that no other hired bid exists and runs inside
+  transaction.atomic(), so the data stays consistent. For a single project only
+  its own client can hire. For a stricter guarantee under heavy concurrency one
+  would add select_for_update() or a partial unique constraint (one hired bid
+  per project) at the database level.
+A(HG): Hire check karta hai ki doosra hired bid na ho aur kaam transaction me
+  hota hai. Heavy concurrency me aur strict guarantee ke liye select_for_update
+  ya DB level unique constraint (ek project = ek hired bid) lagaya ja sakta hai.
+
+W2. What if the freelancer changes his resume after applying?
+A(EN): The stored compatibility_score is the score at apply time, but the client
+  UI shows live_match recomputed from the current resume, so it never shows
+  outdated skills.
+A(HG): Stored score apply ke time ka hai, par client ko live_match dikhta hai jo
+  current resume se recompute hota hai.
+
+W3. What if a freelancer lists skills in different spellings (ReactJS / React.js)?
+A(EN): The catalogue maps all aliases to one canonical name (React), and admins
+  can add more synonyms in SkillTaxonomy without code changes.
+A(HG): Catalogue sabhi aliases ko ek canonical naam (React) se map karta hai, aur
+  admin SkillTaxonomy me naye synonyms bina code badle jod sakta hai.
+
+W4. What if a client never approves completion?
+A(EN): Currently the project stays in_progress; the freelancer cannot close it
+  alone. A future improvement is an auto-approval timeout (e.g. 7 days after
+  full payment is confirmed) or a dispute request to the admin.
+A(HG): Abhi project in_progress hi rehta hai. Future me auto-approval timeout
+  (jaise full payment confirm hone ke 7 din baad) ya admin dispute ho sakta hai.
+
+W5. What if the client pays but the freelancer never confirms?
+A(EN): The payment stays 'submitted' (pending); it is counted in pending so the
+  client cannot overpay, and the freelancer cannot approve completion. The admin
+  can review in the Payments tab and use mark_received/mark_not_received as an
+  override. A reminder/auto-escalation could be added.
+A(HG): Payment 'submitted' rehti hai (pending count hoti hai). Admin Payments tab
+  me dekhkar override kar sakta hai. Reminder/auto-escalation future me add ho
+  sakta hai.
+
+W6. What if the same UTR is entered on two different projects?
+A(EN): validate_utr_number rejects a UTR already used in ANY payment that is not
+  marked not_received, and a DB unique constraint covers (project, UTR).
+A(HG): Kisi bhi payment me use hui UTR (jo not_received nahi hai) dubara reject
+  hoti hai, aur DB constraint bhi hai.
+
+W7. What if a malicious user uploads a huge or fake resume?
+A(EN): 2 MB limit, extension whitelist, magic-bytes check; parsing errors are
+  caught and shown as friendly messages; text stored is capped at 50,000
+  characters.
+A(HG): 2 MB limit, extension whitelist, magic-bytes check; parsing errors safe
+  tareeke se handle hote hain; stored text 50,000 characters tak limited.
+
+W8. What if the platform grows to 1 lakh users?
+A(EN): Move to PostgreSQL (already supported), add database indexes and
+  pagination to the job feed/matches (the feed currently scores all open
+  projects in Python), cache skill catalogue/scores, precompute matches in
+  Celery workers, store files on S3, serve behind gunicorn + nginx, add rate
+  limiting.
+A(HG): PostgreSQL (supported), indexes + pagination, job feed ka scoring
+  precompute/cached (abhi Python me saare open projects score hote hain), Celery
+  workers, S3 file storage, gunicorn + nginx, rate limiting.
+
+W9. What if someone wants a mobile app?
+A(EN): The REST API is client-agnostic; a Flutter / React Native app can use the
+  same endpoints and JWT login.
+A(HG): REST API client-agnostic hai; Flutter/React Native app wahi endpoints use
+  kar sakti hai.
+
+W10. What if an admin is deleted or hacked?
+A(EN): Admin accounts cannot be modified or deleted through the admin API; they
+  are created only from the server console. Hardening ideas: 2-factor auth,
+  audit log of admin actions, IP allow-list.
+A(HG): Admin accounts admin API se change/delete nahi ho sakte; sirf server
+  console se bante hain. Hardening: 2FA, admin audit log, IP allow-list.
+
+W11. What if two freelancers get the same match score?
+A(EN): The feed sorts by (match_score, created_at) descending, so newer jobs
+  come first on ties; client proposals sort by compatibility_score then newest
+  applied.
+A(HG): Tie hone par feed me naya project upar aata hai; client proposals me bhi
+  same score par naya apply upar.
+
+W12. What if the project description is in Hindi?
+A(EN): The tokenizer and skill catalogue are English/Latin-script only; Hindi
+  words would not match skills. Handling it needs multilingual embeddings or a
+  translation step.
+A(HG): Tokenizer aur skill catalogue English/Latin script ke liye hain; Hindi words
+  skills match nahi karenge. Iske liye multilingual embeddings ya translation
+  chahiye.
+
+W13. What if the examiner asks: "Show me the matching code."
+A(EN): Open backend/projects/matching.py: combine() holds the formula,
+  FreelancerMatcher.score() and ProjectMatcher.score() build the inputs;
+  accounts/resume_parser.py holds extract_skills(). Explain with the worked
+  example from section 12.
+A(HG): backend/projects/matching.py kholo: combine() me formula, FreelancerMatcher
+  aur ProjectMatcher me inputs; skills nikalne ka code accounts/resume_parser.py
+  me. Section 12 ka worked example bolke samjhao.
+
+
+##############################################################################
+# PART D - 2-MINUTE CHEAT SHEET
+##############################################################################
+[EN]
+ - What: freelance marketplace with resume parsing + AI-style match score +
+   UTR payment confirmation + blind reviews + admin analytics/reports.
+ - Stack: Django 5.2 + DRF + SimpleJWT + SQLite/PostgreSQL | React 19 + Vite +
+   Redux Toolkit + Axios + Tailwind.
+ - Roles: Client, Freelancer, Admin.
+ - Score = 65% skill coverage + 20% cosine text similarity + 15% experience
+   (5 years = full). No skills in job: 80% text + 20% experience.
+ - Bid flow: applied -> shortlisted -> hired | rejected. Hiring = atomic:
+   project in_progress, other bids rejected.
+ - Payment flow: hire -> bank details -> optional advance (20/25/40/50% by
+   rating, 10% if < 3) -> UTR record -> freelancer verifies -> both approve ->
+   completed.
+ - Ratings: after completion, blind for up to 14 days, 1-5 stars.
+ - Admin: stats, lists, actions with guards (409), PDF/Excel exports with
+   Excel-injection protection.
+ - Honest limits: rule-based AI, no real gateway, dev settings, plain-text bank
+   data, tests only for admin panel.
+[HG]
+ - Kya hai: resume parsing + match score + UTR payment confirmation + blind
+   reviews + admin analytics/reports wala freelance marketplace.
+ - Stack: Django + DRF + JWT + SQLite/PostgreSQL | React + Vite + Redux + Axios +
+   Tailwind.
+ - Score = 65% skills + 20% cosine text + 15% experience (5 saal = full).
+ - Bid flow: applied -> shortlisted -> hired | rejected; hire atomic hota hai.
+ - Payment flow: hire -> bank details -> advance (rating ke hisaab se) -> UTR
+   record -> freelancer verify -> dono approve -> completed.
+ - Ratings: completion ke baad, 14 din tak blind, 1-5 stars.
+ - Admin: stats, lists, guarded actions, PDF/Excel exports.
+ - Honest limits: rule-based AI, real gateway nahi, dev settings, bank data plain
+   text, tests sirf admin ke.
+
+==============================================================================
+ END OF FILE
+==============================================================================

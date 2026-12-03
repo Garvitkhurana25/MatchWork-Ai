@@ -1,91 +1,159 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
-import '/src/index.css'; // Importing your new standard CSS
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import { CheckCircle2, Circle } from 'lucide-react';
+import api from '../../store/api';
+import FreelancerLayout from '../../components/freelancer/FreelancerLayout';
+import JobFeed from '../../components/freelancer/JobFeed';
+import StatusBadge from '../../components/freelancer/StatusBadge';
+import useNow from '../../components/freelancer/useNow';
+import { formatINR, getStoredUser, normalizeSkills, timeAgo } from '../../components/freelancer/helpers';
 
 export default function FreelancerDashboard() {
-  const navigate = useNavigate();
+  const reduxUser = useSelector((state) => state.auth.user);
+  const user = reduxUser || getStoredUser();
+  const now = useNow();
 
-  const handleLogout = () => {
-    const confirmLogout = window.confirm("Are you sure you want to logout?");
-    if (confirmLogout) {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('role');
-      navigate('/auth', { replace: true });
-    }
-  };
+  const [bids, setBids] = useState([]);
+  const [profile, setProfile] = useState(null);
+  const [pendingPayments, setPendingPayments] = useState([]);
+
+  // Stats and sidebar data load separately from the job feed, so applying never reloads the feed
+  const loadSummary = useCallback(async () => {
+    const [bidsRes, profileRes, paymentsRes] = await Promise.allSettled([
+      api.get('/bids/'),
+      api.get('/auth/profile/'),
+      api.get('/payments/', { params: { status: 'submitted' } }),
+    ]);
+    if (paymentsRes.status === 'fulfilled') setPendingPayments(paymentsRes.value.data);
+    if (bidsRes.status === 'fulfilled') setBids(bidsRes.value.data);
+    if (profileRes.status === 'fulfilled') setProfile(profileRes.value.data);
+  }, []);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
+  const stats = useMemo(() => {
+    const count = (status) => bids.filter((bid) => bid.status === status).length;
+    return [
+      { label: 'Applications sent', value: bids.length },
+      { label: 'Under review', value: count('applied') },
+      { label: 'Shortlisted', value: count('shortlisted') },
+      { label: 'Projects won', value: count('hired') },
+    ];
+  }, [bids]);
+
+  const profileChecklist = [
+    { label: 'Add a profile photo', done: Boolean(profile?.profile_photo) },
+    { label: 'Add your name and about', done: Boolean(profile?.display_name && (profile?.about || profile?.headline)) },
+    { label: 'Set your hourly rate', done: Boolean(profile?.hourly_rate) },
+    { label: 'Upload your resume', done: Boolean(profile?.resume_file) },
+    { label: 'Skills extracted by AI', done: normalizeSkills(profile?.extracted_skills).length > 0 },
+  ];
+  const completeness = Math.round(profile?.profile_completeness_score ?? 0);
 
   return (
-    <div className="dashboard-container">
-      {/* Sidebar Navigation */}
-      <aside className="sidebar" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-        <div>
-          <h2 className="sidebar-title">MatchWork AI</h2>
-          <nav>
-            <a href="#" className="nav-link active">Dashboard</a>
-            <a href="#" className="nav-link">My Applications</a>
-            <a href="#" className="nav-link">Profile & Resume</a>
-          </nav>
-        </div>
-
-        {/* Logout Button */}
-        <div style={{ paddingBottom: '20px' }}>
-          <button 
-            onClick={handleLogout}
-            style={{
-              width: '100%',
-              padding: '10px',
-              backgroundColor: '#ff4b2b',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '6px',
-              fontWeight: 'bold',
-              cursor: 'pointer'
-            }}
-          >
-            Logout
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <main className="main-content">
-        <header>
-          <h1 className="header-title">Welcome back, Freelancer!</h1>
-          <p className="header-subtitle">Here are your top AI-matched projects for today.</p>
-        </header>
-
-        {/* AI Projects Grid */}
-        <div className="projects-grid">
-          {/* Project Card 1 */}
-          <div className="project-card">
-            <h3 className="project-title">Senior React Developer</h3>
-            <p className="project-company">TechCorp Inc. • Remote</p>
-            
-            <div className="tag-container">
-              <span className="match-badge">95% Match</span>
-              <span className="skill-tag">React</span>
-              <span className="skill-tag">Redux</span>
+    <FreelancerLayout
+      title={`Welcome back, ${profile?.display_name || user?.username || 'Freelancer'}`}
+      subtitle="Jobs picked for you by matching them with your resume."
+    >
+      <div className="space-y-8">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {stats.map((stat) => (
+            <div key={stat.label} className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+              <p className="text-sm text-gray-500 font-medium">{stat.label}</p>
+              <p className="text-3xl font-extrabold text-gray-900 mt-2">{stat.value}</p>
             </div>
-            
-            <button className="action-chn">Apply Now</button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 items-start">
+          <div className="xl:col-span-2">
+            <JobFeed heading="Recommended for you" defaultSort="match" onApplied={loadSummary} />
           </div>
 
-          {/* Project Card 2 */}
-          <div className="project-card">
-            <h3 className="project-title">Frontend UI/UX Implementation</h3>
-            <p className="project-company">StartupX • Contract</p>
-            
-            <div className="tag-container">
-              <span className="match-badge">82% Match</span>
-              <span className="skill-tag">Tailwind</span>
-              <span className="skill-tag">Figma</span>
+          <aside className="space-y-6">
+            {pendingPayments.length > 0 && (
+              <div className="bg-amber-50 rounded-xl border border-amber-200 p-6">
+                <h3 className="font-bold text-amber-900 text-sm">Payments to verify ({pendingPayments.length})</h3>
+                <p className="text-xs text-amber-800 mt-1">Check each UTR against your bank statement.</p>
+                <ul className="mt-3 space-y-2">
+                  {pendingPayments.map((p) => (
+                    <li key={p.id} className="text-sm">
+                      <span className="font-semibold text-gray-900">{formatINR(p.amount)}</span>{' '}
+                      <span className="text-gray-600">for {p.project_title}</span>
+                      <span className="block text-xs font-mono text-gray-700">UTR {p.utr_number}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Link to="/freelancer-applications" className="inline-block mt-4 text-sm font-semibold text-amber-900 hover:underline">
+                  Verify in My applications &rarr;
+                </Link>
+              </div>
+            )}
+            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-gray-800 text-sm">Profile strength</h3>
+                <span className="text-sm font-bold text-gray-900">{completeness}%</span>
+              </div>
+              <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden mt-3">
+                <div className="bg-blue-600 h-full rounded-full transition-all" style={{ width: `${completeness}%` }} />
+              </div>
+              <ul className="mt-5 space-y-3">
+                {profileChecklist.map((item) => (
+                  <li key={item.label} className="flex items-center gap-2.5 text-sm">
+                    {item.done ? (
+                      <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Circle className="w-4 h-4 text-gray-300 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className={item.done ? 'text-gray-500 line-through' : 'text-gray-700'}>{item.label}</span>
+                  </li>
+                ))}
+              </ul>
+              <Link
+                to="/freelancer-profile"
+                className="block text-center w-full mt-5 border border-blue-600 text-blue-600 hover:bg-blue-50 text-sm font-bold py-2.5 rounded-lg transition"
+              >
+                Update profile
+              </Link>
             </div>
-            
-            <button className="action-btn">Apply Now</button>
-          </div>
+
+            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-bold text-gray-800 text-sm">Recent applications</h3>
+                {bids.length > 0 && (
+                  <Link to="/freelancer-applications" className="text-xs font-semibold text-blue-600 hover:underline">
+                    View all
+                  </Link>
+                )}
+              </div>
+              {bids.length === 0 ? (
+                <p className="text-sm text-gray-500">
+                  You have not applied to any job yet. Your proposals will be listed here.
+                </p>
+              ) : (
+                <ul className="divide-y divide-gray-100">
+                  {bids.slice(0, 5).map((bid) => (
+                    <li key={bid.id} className="py-3 first:pt-0 last:pb-0">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-gray-900 truncate">{bid.project_title}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">
+                            {formatINR(bid.bid_amount)}, applied {timeAgo(bid.applied_at, now)}
+                          </p>
+                        </div>
+                        <StatusBadge status={bid.status} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </aside>
         </div>
-      </main>
-    </div>
+      </div>
+    </FreelancerLayout>
   );
 }
